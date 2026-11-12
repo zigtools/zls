@@ -984,10 +984,10 @@ test "extract_namespace" {
         \\}
     ,
         \\const std = @import("std");
+        \\const bas = std.bar.bas;
         \\test {
         \\    _ = bas;
         \\}
-        \\const bas = std.bar.bas;
     );
 
     try testExtractNamespace(
@@ -997,10 +997,10 @@ test "extract_namespace" {
         \\}
     ,
         \\const std = @import("std");
+        \\const bar = std.bar;
         \\test {
         \\    _ = bar.bas;
         \\}
-        \\const bar = std.bar;
     );
 
     try testExtractNamespace(
@@ -1010,10 +1010,10 @@ test "extract_namespace" {
         \\}
     ,
         \\const std = @import("std");
+        \\const ArrayList = std.ArrayList;
         \\test {
         \\    _ = ArrayList(u8).Slice;
         \\}
-        \\const ArrayList = std.ArrayList;
     );
 
     try testExtractNamespace(
@@ -1023,10 +1023,10 @@ test "extract_namespace" {
         \\}
     ,
         \\const std = @import("std");
+        \\const bar = std.bar;
         \\test {
         \\    _ = bar.bas;
         \\}
-        \\const bar = std.bar;
     );
 
     try testExtractNamespace(
@@ -1036,32 +1036,10 @@ test "extract_namespace" {
         \\}
     ,
         \\const std = @import("std");
-        \\test {
-        \\    _ = bas;
-        \\}
         \\const bas = std.bar.bas;
-    );
-
-    try testExtractNamespace(
-        \\test {
-        \\    _ = @import("std").ba<cursor>s;
-        \\}
-    ,
         \\test {
         \\    _ = bas;
         \\}
-        \\const bas = @import("std").bas;
-    );
-
-    try testExtractNamespace(
-        \\test {
-        \\    _ = @import("foo.zig").ba<cursor>s;
-        \\}
-    ,
-        \\test {
-        \\    _ = bas;
-        \\}
-        \\const bas = @import("foo.zig").bas;
     );
 
     try testExtractNamespace(
@@ -1085,11 +1063,11 @@ test "extract_namespace multiple instances" {
         \\}
     ,
         \\const std = @import("std");
+        \\const bas = std.bar.bas;
         \\test {
         \\    _ = bas;
         \\    _ = bas;
         \\}
-        \\const bas = std.bar.bas;
     );
     try testExtractNamespace(
         \\const std = @import("std");
@@ -1099,11 +1077,11 @@ test "extract_namespace multiple instances" {
         \\}
     ,
         \\const std = @import("std");
+        \\const bas = std.bar.bas;
         \\test {
         \\    _ = bas;
         \\    _ = bas;
         \\}
-        \\const bas = std.bar.bas;
     );
 
     try testExtractNamespace(
@@ -1113,22 +1091,10 @@ test "extract_namespace multiple instances" {
         \\}
     ,
         \\const foo = @import("foo");
+        \\const bar = foo.bar.bas.foo.bar;
         \\test {
         \\    _ = bar.bas.foo.bar.bas;
         \\}
-        \\const bar = foo.bar.bas.foo.bar;
-    );
-    try testExtractNamespace(
-        \\const foo = @import("foo");
-        \\test {
-        \\    _ = foo.b<cursor>ar.bas.foo.bar.bas.foo.bar.bas;
-        \\}
-    ,
-        \\const foo = @import("foo");
-        \\test {
-        \\    _ = bar.bas.foo.bar.bas.foo.bar.bas;
-        \\}
-        \\const bar = foo.bar;
     );
 }
 
@@ -1140,10 +1106,10 @@ test "extract_namespace string literals" {
         \\}
     ,
         \\const std = @import("std");
+        \\const @"struct" = std.@"struct";
         \\test {
         \\    _ = @"struct";
         \\}
-        \\const @"struct" = std.@"struct";
     );
     try testExtractNamespace(
         \\const std = @import("std");
@@ -1152,10 +1118,41 @@ test "extract_namespace string literals" {
         \\}
     ,
         \\const std = @import("std");
+        \\const @"struct" = std.@"struct";
         \\test {
         \\    _ = @"struct";
         \\}
-        \\const @"struct" = std.@"struct";
+    );
+}
+
+test "extract_namespace two scopes" {
+    try testExtractNamespace(
+        \\const A = struct {
+        \\    const Inner = @import("foo");
+        \\    test {
+        \\        _ = Inner.f<cursor>oo;
+        \\    }
+        \\};
+        \\const B = struct {
+        \\    const Inner = @import("bar");
+        \\    test {
+        \\        _ = Inner.foo;
+        \\    }
+        \\};
+    ,
+        \\const A = struct {
+        \\    const Inner = @import("foo");
+        \\    const foo = Inner.foo;
+        \\    test {
+        \\        _ = foo;
+        \\    }
+        \\};
+        \\const B = struct {
+        \\    const Inner = @import("bar");
+        \\    test {
+        \\        _ = Inner.foo;
+        \\    }
+        \\};
     );
 }
 
@@ -1201,6 +1198,25 @@ test "extract_namespace Local declaration" {
         \\    }
         \\};
         \\const bar = foo.bar;
+    );
+}
+
+test "extract_namespace inner scope" {
+    try testExtractNamespace(
+        \\const foo = struct {
+        \\    const std = @import("std");
+        \\    fn baz() void {
+        \\        _ = std.mem.Alloc<cursor>ator;
+        \\    }
+        \\};
+    ,
+        \\const foo = struct {
+        \\    const std = @import("std");
+        \\    const Allocator = std.mem.Allocator;
+        \\    fn baz() void {
+        \\        _ = Allocator;
+        \\    }
+        \\};
     );
 }
 

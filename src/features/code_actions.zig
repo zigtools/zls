@@ -263,61 +263,86 @@ fn generateExtractNamespaceCodeAction(
         0;
 
     // fisrt token should be @<buildin_name>("string") or be identifier
-    const first_part_type: enum { regular, import }, const extraction_token_first = blk: {
-        if (tree.tokenTag(first_period_or_ident) == .identifier) break :blk .{ .regular, first_period_or_ident };
+    const first_part_type: enum { identifier, import }, const extraction_token_first: u32 = blk: {
+        if (tree.tokenTag(first_period_or_ident) == .identifier) break :blk .{ .identifier, first_period_or_ident };
 
-        if (std.mem.endsWith(Token.Tag, tree.tokens.items(.tag)[0..first_period_or_ident], &.{ .builtin, .l_paren, .string_literal, .r_paren })) {
-            const buildin_index = first_period_or_ident - 4;
+        const import_token_sequence: []const Token.Tag = &.{ .builtin, .l_paren, .string_literal, .r_paren };
+
+        if (std.mem.endsWith(Token.Tag, tree.tokens.items(.tag)[0..first_period_or_ident], import_token_sequence)) {
+            const buildin_index: u32 = @intCast(first_period_or_ident - import_token_sequence.len);
             std.debug.assert(tree.tokenTag(buildin_index) == .builtin);
-            break :blk .{ .import, first_period_or_ident - 4 };
+            break :blk .{ .import, @intCast(first_period_or_ident - import_token_sequence.len) };
         }
 
         return;
     };
 
-    if (first_part_type == .regular) {
+    const token_range: [2]Ast.TokenIndex, const insert_index, const insert_prefix = if (first_part_type == .identifier) scope_end_offset: {
+        const decl = try builder.analyser.lookupSymbolGlobal(builder.handle, offsets.tokenToSlice(tree, extraction_token_first), tree.tokenStart(extraction_token_first)) orelse return;
+
         const document_scope = try builder.handle.getDocumentScope();
 
-        if (document_scope.getScopeDeclaration(.{
-            .scope = .root,
-            .kind = .other,
-            .name = tree.tokenSlice(extraction_token_first),
-        }).unwrap()) |index| {
-            _ = index;
-        } else {
-            // it means its local so we can't extract it to global scope
+        const decl_ast_node = switch (decl.decl) {
+            .ast_node => |node| switch (tree.nodeTag(node)) {
+                .global_var_decl,
+                .local_var_decl,
+                .simple_var_decl,
+                .aligned_var_decl,
+                => blk: {
+                    break :blk node;
+                },
+                .container_field,
+                .container_field_init,
+                .container_field_align,
+                .fn_proto,
+                .fn_proto_multi,
+                .fn_proto_one,
+                .fn_proto_simple,
+                .fn_decl,
+                => return,
+                else => unreachable,
+            },
+            else => return,
+        };
+        const token_index = tree.nodeMainToken(decl_ast_node);
+
+        const source_index = tree.tokenStart(token_index);
+        const scope_index = Analyser.innermostScopeAtIndex(document_scope, source_index);
+        if (!document_scope.getScopeTag(scope_index).isContainer()) {
             return;
         }
-    }
+        const scope_ast_node = document_scope.getScopeAstNode(scope_index).?;
+        const scope_token_range = .{ tree.firstToken(scope_ast_node), tree.lastToken(scope_ast_node) + 1 };
+        const offset_bytes = offsets.lineSliceUntilIndex(tree.source, source_index);
 
-    const insert_part = offsets.locToSlice(tree.source, .{
-        .start = offsets.tokenToLoc(tree, extraction_token_first).start,
-        // we don't want comma
-        .end = offsets.tokenToLoc(tree, selected_token).end,
-    });
+        std.debug.assert(tree.tokenTag(tree.lastToken(decl_ast_node) + 1) == .semicolon);
+        break :scope_end_offset .{
+            scope_token_range,
+            offsets.tokenToLoc(tree, tree.lastToken(decl_ast_node) + 1).end,
+            offset_bytes,
+        };
+    } else .{ .{ 0, @intCast(tree.tokens.len -| 1) }, offsets.tokenToLoc(tree, @intCast(tree.tokens.len - 1)).end, "" };
 
-    const inserted_statement = try builder.arena.print("\nconst {s} = {s};", .{ tree.tokenSlice(selected_token), insert_part });
+    const insert_part = offsets.locToSlice(tree.source, offsets.tokensToLoc(tree, extraction_token_first, selected_token));
+
+    const inserted_statement = try builder.arena.print("\n{s}const {s} = {s};", .{ insert_prefix, tree.tokenSlice(selected_token), insert_part });
 
     // for now i place it in the end of file because it is always safe to do. Placing it at the start might conflict with top level comments "//!"
-    const last_token_locaction = offsets.tokenToLoc(tree, @intCast(tree.tokens.len - 1));
-
-    const insert_location: offsets.Loc = .{
-        .start = last_token_locaction.end,
-        .end = last_token_locaction.end,
-    };
+    // const last_token_locaction = ;
 
     var edits: std.ArrayList(types.TextEdit) = .empty;
 
-    var i: usize = 0;
-    outer: while (i < tree.tokens.len) {
+    var token_index: usize = token_range[0];
+    outer: while (token_index < token_range[1]) {
         const extraction_tags = tree.tokens.items(.tag)[extraction_token_first .. selected_token + 1];
         const first_token: Ast.TokenIndex = @intCast(std.mem.findPos(
             Token.Tag,
             tree.tokens.items(.tag),
-            i,
+            token_index,
             extraction_tags,
         ) orelse break);
-        i = first_token + extraction_tags.len;
+        if (first_token >= token_range[1]) break;
+        token_index = first_token + extraction_tags.len;
 
         // `first_token` should be first in access chain
         if (first_token > 0 and std.mem.findScalar(Token.Tag, &.{
@@ -347,7 +372,7 @@ fn generateExtractNamespaceCodeAction(
             "",
         ));
     }
-    try edits.append(builder.arena, builder.createTextEditLoc(insert_location, inserted_statement));
+    try edits.append(builder.arena, builder.createTextEditPos(insert_index, inserted_statement));
 
     try builder.actions.append(builder.arena, .{
         .title = "extract namespaces",
