@@ -9,6 +9,9 @@ on:
   workflow_dispatch:
   # When manually invocing this workflow, keep in mind that ZLS builds can't be modified after they have been published to `releases.zigtools.org/v1/zls/publish`.
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     if: github.repository_owner == 'zigtools'
@@ -28,7 +31,11 @@ jobs:
           echo "Latest commit with successfull CI: $LAST_SUCCESS_COMMIT"
           echo "Current commit: $CURRENT_COMMIT"
 
-          if [ $LAST_SUCCESS_COMMIT = $CURRENT_COMMIT ]; then
+          if [ -n "$(git tag --points-at HEAD)" ]; then
+            echo "SKIP_DEPLOY=true" >> $GITHUB_ENV
+            echo "skipped=yes" >> $GITHUB_OUTPUT
+            echo "Commit is a tag, skipping."
+          elif [ $LAST_SUCCESS_COMMIT = $CURRENT_COMMIT ]; then
             echo "SKIP_DEPLOY=true" >> $GITHUB_ENV
             echo "skipped=yes" >> $GITHUB_OUTPUT
             echo "Commits are equal, skipping."
@@ -50,9 +57,10 @@ jobs:
       - name: Install minisign
         if: env.SKIP_DEPLOY != 'true'
         run: |
-          wget https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
-          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  minisign-0.12-linux.tar.gz" | sha256sum --check
-          tar -xf minisign-0.12-linux.tar.gz --directory ${HOME}
+          MINISIGN_VERSION=0.12
+          wget https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}-linux.tar.gz
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  minisign-${MINISIGN_VERSION}-linux.tar.gz" | sha256sum --check
+          tar -xf minisign-${MINISIGN_VERSION}-linux.tar.gz --directory ${HOME}
           echo "${HOME}/minisign-linux/x86_64/" >> $GITHUB_PATH
 
       - name: Build release artifacts
@@ -67,7 +75,7 @@ jobs:
       - name: Upload release artifacts
         if: env.SKIP_DEPLOY != 'true'
         run: |
-          s3cmd --add-header="cache-control: public, max-age=31536000, immutable" --host=${R2_ACCOUNT_ID}.r2.cloudflarestorage.com --host-bucket=${R2_ACCOUNT_ID}.r2.cloudflarestorage.com put ./zig-out/artifacts/ --recursive s3://${R2_BUCKET}
+          s3cmd --add-header="cache-control: public, max-age=31536000, immutable" --add-header="If-None-Match: *" --host=${R2_ACCOUNT_ID}.r2.cloudflarestorage.com --host-bucket=${R2_ACCOUNT_ID}.r2.cloudflarestorage.com put ./zig-out/artifacts/ --recursive s3://${R2_BUCKET}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

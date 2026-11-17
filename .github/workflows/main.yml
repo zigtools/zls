@@ -8,6 +8,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
@@ -32,8 +35,13 @@ jobs:
 
       - name: Setup wasmtime
         if: matrix.os == 'ubuntu-latest'
-        uses: bytecodealliance/actions/wasmtime/setup@9152e710e9f7182e4c29ad218e4f335a7b203613 # v1.1.3
+        run: |
+          WASMTIME_VERSION=v50.0.2
+          wget https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/wasmtime-${WASMTIME_VERSION}-x86_64-linux.tar.xz
+          echo "5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c  wasmtime-${WASMTIME_VERSION}-x86_64-linux.tar.xz" | sha256sum --check
+          tar -xf wasmtime-${WASMTIME_VERSION}-x86_64-linux.tar.xz
+          echo "${PWD}/wasmtime-${WASMTIME_VERSION}-x86_64-linux" >> $GITHUB_PATH
 
-      - name: Run zig build check test -Dtarget=wasm32-
+      - name: Run zig build check test -Dtarget=wasm32-wasi
         if: matrix.os == 'ubuntu-latest'
         run: zig build check test -Dtarget=wasm32-wasi -fwasmtime --summary all
