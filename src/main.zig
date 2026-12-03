@@ -510,15 +510,14 @@ fn parseArgs(
     return result;
 }
 
-var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
-
 pub fn main(init: std.process.Init.Minimal) !u8 {
     const is_debug = exe_options.debug_gpa or switch (zig_builtin.mode) {
         .Debug => true,
         .ReleaseSafe, .ReleaseFast, .ReleaseSmall => zig_builtin.single_threaded,
     };
+    var safe_allocator: if (is_debug) std.heap.SafeAllocator else void = if (is_debug) .init(std.heap.page_allocator, .{}) else {};
     const base_allocator = if (is_debug)
-        debug_allocator.allocator()
+        safe_allocator.allocator()
     else if (zig_builtin.link_libc)
         std.heap.c_allocator
     else if (zig_builtin.target.os.tag == .wasi)
@@ -526,7 +525,7 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
     else
         std.heap.smp_allocator;
     defer if (is_debug) {
-        _ = debug_allocator.deinit();
+        _ = safe_allocator.deinit();
     };
 
     var tracy_state = if (tracy.enable_allocation) tracy.Allocator{ .parent_allocator = base_allocator } else {};
