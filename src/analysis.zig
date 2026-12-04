@@ -564,15 +564,24 @@ pub fn getVariableSignature(
             var members_source: std.ArrayList(u8) = .empty;
 
             for (container_decl.ast.members) |member| {
-                const member_line_start = offsets.lineLocUntilIndex(tree.source, tree.tokenStart(tree.firstToken(member))).start;
-
-                const member_source_indented = switch (tree.nodeTag(member)) {
+                switch (tree.nodeTag(member)) {
                     .container_field_init,
                     .container_field_align,
                     .container_field,
-                    => tree.source[member_line_start..offsets.tokenToLoc(tree, ast.lastToken(tree, member)).end],
+                    => {},
+
                     else => continue,
-                };
+                }
+
+                const member_loc = offsets.nodeToLoc(tree, member);
+                const member_source = offsets.locToSlice(tree.source, member_loc);
+
+                const line_loc = offsets.lineLocUntilIndex(tree.source, member_loc.start);
+                const prefix = tree.source[line_loc.start..member_loc.start];
+                const indent = std.mem.findNone(u8, prefix, " \t") orelse prefix.len;
+
+                const member_source_indented = try std.mem.concat(arena, u8, &.{ prefix[0..indent], member_source });
+
                 try members_source.append(arena, '\n');
                 try members_source.appendSlice(arena, try trimCommonIndentation(arena, member_source_indented, 4));
                 try members_source.append(arena, ',');
@@ -773,18 +782,19 @@ pub fn resolveFieldAccessBinding(analyser: *Analyser, lhs_binding: Binding, fiel
         return .{ .type = t, .is_const = true };
 
     // If we are accessing a pointer type, remove one pointerness level :)
-    const left_type = (try analyser.resolveDerefType(lhs)) orelse lhs;
+    const left_binding = (try analyser.resolveDerefBinding(lhs)) orelse lhs_binding;
+    const left_type = left_binding.type;
 
     if (try analyser.resolvePropertyType(left_type, field_name)) |t|
         return .{
             .type = t,
-            .is_const = lhs_binding.is_const,
+            .is_const = left_binding.is_const,
         };
 
     if (try left_type.lookupSymbol(analyser, field_name)) |child|
         return .{
             .type = try child.resolveType(analyser) orelse return null,
-            .is_const = if (left_type.is_type_val) child.isConst() else lhs_binding.is_const,
+            .is_const = if (left_type.is_type_val) child.isConst() else left_binding.is_const,
         };
 
     return null;
