@@ -1902,9 +1902,10 @@ const BreakIterator = struct {
                             continue;
                         };
 
-                        if (it.label) |label| {
-                            const label_token = opt_label_token.unwrap() orelse continue;
-                            if (!std.mem.eql(u8, label, offsets.identifierTokenToNameSlice(tree, label_token))) continue;
+                        blk: {
+                            const label = it.label orelse break :blk;
+                            const label_token = opt_label_token.unwrap() orelse break :blk;
+                            if (!std.mem.eql(u8, label, offsets.identifierTokenToNameSlice(tree, label_token))) break :blk;
                             return operand;
                         }
 
