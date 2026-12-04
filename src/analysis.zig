@@ -2707,30 +2707,19 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 }
             }
 
-            // A `BreakIterator` without label is always needed: even if the loop has a label it can
-            // be targeted by an unlabeled break.
-            var label_buffer: [2]?[]const u8 = undefined;
-            var labels: std.ArrayList(?[]const u8) = .initBuffer(&label_buffer);
-            labels.appendAssumeCapacity(null);
-            if (loop.label_token) |token| {
-                labels.appendAssumeCapacity(offsets.identifierTokenToNameSlice(tree, token));
-            }
-
-            for (labels.items) |label| {
-                var it: BreakIterator = .{
-                    .walker = try .init(analyser.gpa, tree, loop.then_expr),
-                    .label = label,
-                    .allow_unlabeled = label == null,
-                };
-                defer it.walker.deinit(analyser.gpa);
-
-                while (try it.next(analyser.gpa, tree)) |operand| {
-                    if (try analyser.resolveTypeOfNodeInternal(.of(operand, handle))) |operand_type| {
-                        try either.append(analyser.arena, .{
-                            .type = operand_type.withoutIPIndex(analyser),
-                            .descriptor = "break",
-                        });
-                    }
+            var it: BreakIterator = .{
+                .walker = try .init(analyser.gpa, tree, loop.then_expr),
+                .label = if (loop.label_token) |t| offsets.identifierTokenToNameSlice(tree, t) else null,
+                // Even if the loop has a label it can be targeted by an unlabeled break.
+                .allow_unlabeled = true,
+            };
+            defer it.walker.deinit(analyser.gpa);
+            while (try it.next(analyser.gpa, tree)) |operand| {
+                if (try analyser.resolveTypeOfNodeInternal(.of(operand, handle))) |operand_type| {
+                    try either.append(analyser.arena, .{
+                        .type = operand_type.withoutIPIndex(analyser),
+                        .descriptor = "break",
+                    });
                 }
             }
 
