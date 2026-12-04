@@ -2693,8 +2693,8 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                     });
                 }
             } else {
-                // Without `else`, normal completion yields `void`.
-                // A `while` loop with condition `true` cannot complete normally.
+                // Without an `else`, a loop yields `void` if it completes naturally.
+                // A `while` with a comptime `true` condition cannot complete this way.
                 const cond_is_true = if (loop.while_cond) |cond_expr| blk: {
                     const ty = try analyser.resolveTypeOfNodeInternal(.of(cond_expr, handle)) orelse break :blk false;
                     break :blk ty.ipIndex() == .bool_true;
