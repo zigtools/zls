@@ -136,80 +136,13 @@ pub const Status = enum {
     exiting_failure,
 };
 
-fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.traceNamed(@src(), "sendToClientResponse(" ++ @typeName(@TypeOf(result)) ++ ")");
-    defer tracy_zone.end();
-
-    // TODO validate result type is a possible response
-    // TODO validate response is from a client to server request
-    // TODO validate result type
-
-    const response: lsp.TypedJsonRPCResponse(@TypeOf(result)) = .{
-        .id = id,
-        .result_or_error = .{ .result = result },
-    };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, response);
-}
-
-fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.traceNamed(@src(), "sendToClientRequest(" ++ @typeName(@TypeOf(params)) ++ ")");
-    defer tracy_zone.end();
-
-    // TODO validate method is a request
-    // TODO validate method is server to client
-    // TODO validate params type
-
-    const request: lsp.TypedJsonRPCRequest(@TypeOf(params)) = .{
-        .id = id,
-        .method = method,
-        .params = params,
-    };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, request);
-}
-
-fn sendToClientNotification(server: *Server, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.traceNamed(@src(), "sendToClientRequest(" ++ @typeName(@TypeOf(params)) ++ ")");
-    defer tracy_zone.end();
-
-    // TODO validate method is a notification
-    // TODO validate method is server to client
-    // TODO validate params type
-
-    const notification: lsp.TypedJsonRPCNotification(@TypeOf(params)) = .{
-        .method = method,
-        .params = params,
-    };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, notification);
-}
-
-fn sendToClientResponseError(server: *Server, id: lsp.JsonRPCMessage.ID, err: lsp.JsonRPCMessage.Response.Error) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.trace(@src());
-    defer tracy_zone.end();
-
-    const response: lsp.JsonRPCMessage = .{
-        .response = .{ .id = id, .result_or_error = .{ .@"error" = err } },
-    };
-
-    return try sendToClientInternal(server.io, server.allocator, server.transport, response);
-}
-
-fn sendToClientInternal(io: std.Io, allocator: std.mem.Allocator, transport: ?*lsp.Transport, message: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const message_stringified = try std.json.Stringify.valueAlloc(allocator, message, .{
-        .emit_null_optional_fields = false,
-    });
-    errdefer allocator.free(message_stringified);
-
-    if (transport) |t| {
-        const tracy_zone = tracy.traceNamed(@src(), "Transport.writeJsonMessage");
-        defer tracy_zone.end();
-
-        t.writeJsonMessage(io, message_stringified) catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
-            else => log.err("failed to write message: {}", .{err}),
-        };
-    }
-
-    return message_stringified;
+pub fn sendToClientMessage(
+    server: *Server,
+    comptime T: type,
+    message: T,
+) std.mem.Allocator.Error!void {
+    _ = server;
+    _ = message;
 }
 
 /// Send a `window/showMessage` notification to the client that will display a message in the user interface.
@@ -246,14 +179,19 @@ pub fn showMessage(
         .exiting_failure,
         => return,
     }
-    if (server.sendToClientNotification("window/showMessage", types.window.ShowMessageParams{
-        .type = message_type,
-        .message = message,
-    })) |json_message| {
-        server.allocator.free(json_message);
-    } else |err| {
+
+    server.sendToClientMessage(
+        lsp.TypedJsonRPCNotification(types.window.ShowMessageParams),
+        .{
+            .method = "window/showMessage",
+            .params = .{
+                .type = message_type,
+                .message = message,
+            },
+        },
+    ) catch |err| {
         log.warn("failed to show message: {}", .{err});
-    }
+    };
 }
 
 pub fn initAnalyser(server: *Server, arena: std.mem.Allocator, handle: ?*DocumentStore.Handle) Analyser {
@@ -480,11 +418,10 @@ fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: types.I
 
     {
         for (server.pending_show_messages.items) |params| {
-            if (server.sendToClientNotification("window/showMessage", params)) |json_message| {
-                server.allocator.free(json_message);
-            } else |err| {
-                log.warn("failed to show message: {}", .{err});
-            }
+            try server.sendToClientMessage(lsp.TypedJsonRPCNotification(lsp.types.window.ShowMessageParams), .{
+                .method = "window/showMessage",
+                .params = params,
+            });
         }
         for (server.pending_show_messages.items) |params| server.allocator.free(params.message);
         server.pending_show_messages.clearAndFree(server.allocator);
@@ -636,18 +573,22 @@ fn registerCapability(server: *Server, method: []const u8, registersOptions: ?ty
 
     log.debug("Dynamically registering method '{s}'", .{method});
 
-    const json_message = try server.sendToClientRequest(
-        .{ .string = id },
-        "client/registerCapability",
-        types.Registration.Params{ .registrations = &.{
-            .{
-                .id = id,
-                .method = method,
-                .registerOptions = registersOptions,
+    try server.sendToClientMessage(
+        lsp.TypedJsonRPCRequest(types.Registration.Params),
+        .{
+            .id = .{ .string = id },
+            .method = "client/registerCapability",
+            .params = .{
+                .registrations = &.{
+                    .{
+                        .id = id,
+                        .method = method,
+                        .registerOptions = registersOptions,
+                    },
+                },
             },
-        } },
+        },
     );
-    server.allocator.free(json_message);
 }
 
 /// Request configuration options with the `workspace/configuration` request.
@@ -659,14 +600,16 @@ fn requestConfiguration(server: *Server) Error!void {
         },
     };
 
-    const json_message = try server.sendToClientRequest(
-        .{ .string = "i_haz_configuration" },
-        "workspace/configuration",
-        types.workspace.configuration.Params{
-            .items = &configuration_items,
+    try server.sendToClientMessage(
+        lsp.TypedJsonRPCRequest(types.workspace.configuration.Params),
+        .{
+            .id = .{ .string = "i_haz_configuration" },
+            .method = "workspace/configuration",
+            .params = .{
+                .items = &configuration_items,
+            },
         },
     );
-    server.allocator.free(json_message);
 }
 
 /// Handle the response of the `workspace/configuration` request.
@@ -1174,15 +1117,17 @@ fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notification: 
         var workspace_edit: types.WorkspaceEdit = .{ .changes = .{} };
         try workspace_edit.changes.?.map.putNoClobber(arena, document_uri.raw, try text_edits.toOwnedSlice(arena));
 
-        const json_message = try server.sendToClientRequest(
-            .{ .string = "apply_edit" },
-            "workspace/applyEdit",
-            types.workspace.apply_workspace_edit.Params{
-                .label = "autofix",
-                .edit = workspace_edit,
+        try server.sendToClientMessage(
+            lsp.TypedJsonRPCRequest(types.workspace.apply_workspace_edit.Params),
+            .{
+                .id = .{ .string = "apply_edit" },
+                .method = "workspace/applyEdit",
+                .params = .{
+                    .label = "autofix",
+                    .edit = workspace_edit,
+                },
             },
         );
-        server.allocator.free(json_message);
     }
 
     for (server.workspaces.items) |*workspace| {
@@ -1283,6 +1228,7 @@ const HandledNotificationParams = union(enum) {
     @"workspace/didChangeWatchedFiles": types.workspace.did_change_watched_files.Params,
     @"workspace/didChangeWorkspaceFolders": types.workspace.folders.DidChangeParams,
     @"workspace/didChangeConfiguration": types.workspace.configuration.did_change.Params,
+    @"$/cancelRequest": types.CancelParams,
     other: lsp.MethodWithParams,
 };
 
@@ -1327,6 +1273,7 @@ fn isBlockingMessage(msg: Message) bool {
             .@"workspace/didChangeWatchedFiles",
             .@"workspace/didChangeWorkspaceFolders",
             .@"workspace/didChangeConfiguration",
+            .@"$/cancelRequest",
             => return true,
             .other => return false,
         },
@@ -1339,8 +1286,6 @@ pub const CreateOptions = struct {
     io: std.Io,
     /// Must be thread-safe unless the ZLS module is in single_threaded mode or the Io implementation has no parallelism.
     allocator: std.mem.Allocator,
-    /// Must be set when running `loop`. Controls how the server will send and receive messages.
-    transport: ?*lsp.Transport,
     config_manager: *configuration.Manager,
 };
 
@@ -1368,7 +1313,6 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
         .diagnostics_collection = .{
             .io = io,
             .allocator = allocator,
-            .transport = null, // set below
         },
         .ip = undefined, // set below
     };
@@ -1376,10 +1320,6 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
 
     server.ip = try InternPool.init(io, allocator);
     errdefer server.ip.deinit(allocator);
-
-    if (options.transport) |transport| {
-        server.setTransport(transport);
-    }
 
     return server;
 }
@@ -1397,12 +1337,6 @@ pub fn destroy(server: *Server) void {
     server.allocator.destroy(server);
 }
 
-pub fn setTransport(server: *Server, transport: *lsp.Transport) void {
-    server.transport = transport;
-    server.diagnostics_collection.transport = transport;
-    server.document_store.transport = transport;
-}
-
 pub fn keepRunning(server: *const Server) bool {
     switch (server.status) {
         .exiting_success, .exiting_failure => return false,
@@ -1410,41 +1344,316 @@ pub fn keepRunning(server: *const Server) bool {
     }
 }
 
+const Scheduler = struct {
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    select: std.Io.Select(Task),
+    async_tasks: std.ArrayList(AsyncTask),
+    pending_messages: std.ArrayList(IncomingMessage),
+
+    fn init(
+        io: std.Io,
+        gpa: std.mem.Allocator,
+        select_task_buffer: []Task,
+        async_task_buffer: []AsyncTask,
+        pending_message_buffer: []IncomingMessage,
+    ) Scheduler {
+        return .{
+            .io = io,
+            .gpa = gpa,
+            .select = .init(io, select_task_buffer),
+            .async_tasks = .initBuffer(async_task_buffer),
+            .pending_messages = .initBuffer(pending_message_buffer),
+        };
+    }
+
+    fn deinit(s: *Scheduler) void {
+        const io = s.io;
+        const gpa = s.gpa;
+
+        while (s.select.cancel()) |result| switch (result) {
+            .incoming_message => |msg_or_err| (msg_or_err catch continue).deinit(gpa),
+            .outgoing_message => |void_or_err| void_or_err catch continue,
+            .processed_blocking_message => |msg_or_err| gpa.free(msg_or_err catch continue),
+        };
+
+        for (s.async_tasks.items) |task| task.cancel(io);
+
+        for (s.pending_messages.items) |msg| msg.deinit(gpa);
+        s.pending_messages.deinit(gpa);
+    }
+
+    fn readMessage(reader: *std.Io.Reader, allocator: std.mem.Allocator) IncomingMessage.Error!IncomingMessage {
+        const tracy_zone = tracy.trace(@src());
+        defer tracy_zone.end();
+
+        const json_message = try lsp.readJsonMessage(reader, allocator);
+        defer allocator.free(json_message);
+
+        var arena_allocator: std.heap.ArenaAllocator = .init(allocator);
+        errdefer arena_allocator.deinit();
+
+        const message = try Message.parseFromSliceLeaky(
+            arena_allocator.allocator(),
+            json_message,
+            .{ .ignore_unknown_fields = true, .max_value_len = null, .allocate = .alloc_always },
+        );
+
+        return .{
+            .arena = arena_allocator.state,
+            .message = message,
+        };
+    }
+
+    fn awaitAsyncTask(s: *Scheduler, task: *AsyncTask) void {
+        const io = s.io;
+        task.future.await(io) catch |err| switch (err) {
+            error.Canceled => {
+                // TODO check if the main thread task has been cancelled
+            },
+            else => |e| {
+                const code: lsp.JsonRPCMessage.Response.Error.Code = @fromBackingInt(switch (e) {
+                    error.OutOfMemory => @backingInt(types.ErrorCodes.InternalError),
+                    error.ParseError => @backingInt(types.ErrorCodes.ParseError),
+                    error.InvalidRequest => @backingInt(types.ErrorCodes.InvalidRequest),
+                    error.MethodNotFound => @backingInt(types.ErrorCodes.MethodNotFound),
+                    error.InvalidParams => @backingInt(types.ErrorCodes.InvalidParams),
+                    error.InternalError => @backingInt(types.ErrorCodes.InternalError),
+                    error.ServerNotInitialized => @backingInt(types.ErrorCodes.ServerNotInitialized),
+                    error.RequestFailed => @backingInt(types.LSPErrorCodes.RequestFailed),
+                    error.ServerCancelled => @backingInt(types.LSPErrorCodes.ServerCancelled),
+                    error.ContentModified => @backingInt(types.LSPErrorCodes.ContentModified),
+                    error.RequestCancelled => @backingInt(types.LSPErrorCodes.RequestCancelled),
+                });
+                s.sendOutgoingMessage(lsp.TypedJsonRPCResponse(noreturn), .{
+                    .id = task.id,
+                    .result_or_error = .{
+                        .@"error" = .{
+                            .code = code,
+                            .message = @errorName(e),
+                        },
+                    },
+                });
+            },
+        };
+    }
+
+    fn sendOutgoingMessage(s: *Scheduler, comptime T: type, message: T) void {
+        _ = s;
+        _ = message;
+        @panic("TODO");
+    }
+
+    fn processBlockingTask(s: *Scheduler, server: *Server, incoming_message: IncomingMessage) Error!void {
+        for (s.async_tasks.items) |*task| s.awaitAsyncTask(task);
+        try processMessage(server, incoming_message);
+    }
+
+    /// TODO error
+    fn processMessage(server: *Server, incoming_message: IncomingMessage) Error!void {
+        const gpa = server.allocator;
+
+        const message = incoming_message.message;
+        var arena_allocator = incoming_message.arena.promote(gpa);
+        defer arena_allocator.deinit();
+        const arena = arena_allocator.allocator();
+
+        try server.validateMessage(message);
+
+        switch (message) {
+            .request => |request| switch (request.params) {
+                .other => {
+                    try server.sendToClientMessage(lsp.TypedJsonRPCResponse(?void), .{
+                        .id = request.id,
+                        .result_or_error = .{ .result = null },
+                    });
+                },
+                inline else => |params, method| {
+                    const result = try server.sendRequestSync(arena, @tagName(method), params);
+                    try server.sendToClientMessage(lsp.TypedJsonRPCResponse(@TypeOf(result)), .{
+                        .id = request.id,
+                        .result_or_error = .{ .result = result },
+                    });
+                },
+            },
+            .notification => |notification| switch (notification.params) {
+                .other => {},
+                inline else => |params, method| try server.sendNotificationSync(arena, @tagName(method), params),
+            },
+            .response => |response| try server.handleResponse(response),
+        }
+    }
+
+    const AsyncTask = struct {
+        id: ?lsp.JsonRPCMessage.ID,
+        future: std.Io.Future(Result),
+
+        const Result = Error!void;
+    };
+
+    const Task = union(enum) {
+        incoming_message: IncomingMessage.Error!IncomingMessage,
+        outgoing_message: std.Io.Writer.Error!void,
+        processed_blocking_message: Error!void,
+    };
+
+    const IncomingMessage = struct {
+        arena: std.heap.ArenaAllocator.State,
+        message: Message,
+
+        const Error = std.Io.Reader.Error || std.mem.Allocator.Error || lsp.BaseProtocolHeader.ParseError || std.json.ParseError(std.json.Scanner);
+
+        fn deinit(msg: IncomingMessage, allocator: std.mem.Allocator) void {
+            msg.arena.promote(allocator).deinit();
+        }
+    };
+};
+
+/// TODO use this again
 pub const LoopError = std.mem.Allocator.Error ||
     std.Io.Cancelable ||
     std.Io.File.Reader.Error ||
     lsp.BaseProtocolHeader.ParseError ||
     error{ EndOfStream, ParseError };
 
+pub const LoopOptions = struct {
+    reader: *std.Io.Reader,
+    writer: ?*std.Io.Writer,
+};
+
 /// The main loop of ZLS
-pub fn loop(server: *Server) LoopError!void {
-    std.debug.assert(server.transport != null);
-    defer server.wait_group.cancel(server.io);
-    while (server.keepRunning()) {
-        const json_message = try server.transport.?.readJsonMessage(server.io, server.allocator);
-        defer server.allocator.free(json_message);
+pub fn loop(server: *Server, options: LoopOptions) !void {
+    const io = server.io;
+    const gpa = server.allocator;
 
-        var arena_allocator: std.heap.ArenaAllocator = .init(server.allocator);
-        errdefer arena_allocator.deinit();
-
-        const message = message: {
-            const tracy_zone = tracy.traceNamed(@src(), "Message.parse");
-            defer tracy_zone.end();
-            break :message Message.parseFromSliceLeaky(
-                arena_allocator.allocator(),
-                json_message,
-                .{ .ignore_unknown_fields = true, .max_value_len = null, .allocate = .alloc_always },
-            ) catch return error.ParseError;
-        };
-
-        if (isBlockingMessage(message)) {
-            try server.wait_group.await(server.io);
-            server.wait_group = .init;
-            try server.processMessageReportError(arena_allocator.state, message);
-        } else {
-            server.wait_group.async(server.io, processMessageReportError, .{ server, arena_allocator.state, message });
+    // This checks assumes that the io implementation is `std.Io.Threaded`. `std.Io.Evented` should support concurrency in single threaded mode.
+    if (zig_builtin.single_threaded) {
+        while (server.keepRunning()) {
+            const message = try Scheduler.readMessage(options.reader, gpa);
+            defer message.deinit(gpa);
+            @compileError("TODO");
         }
+        return;
     }
+
+    var select_task_buffer: [8]Scheduler.Task = undefined;
+    var async_task_buffer: [8]Scheduler.AsyncTask = undefined;
+    var pending_message_buffer: [16]Scheduler.IncomingMessage = undefined;
+
+    var scheduler: Scheduler = .init(
+        io,
+        gpa,
+        &select_task_buffer,
+        &async_task_buffer,
+        &pending_message_buffer,
+    );
+
+    scheduler.select.async(.incoming_message, Scheduler.readMessage, .{ options.reader, gpa });
+
+    var blocking_message_scheduled = false;
+
+    while (true) switch (try scheduler.select.await()) {
+        .incoming_message => |msg_or_err| {
+            std.debug.assert(server.keepRunning());
+            const incoming_message: Scheduler.IncomingMessage = try msg_or_err;
+            errdefer incoming_message.deinit(gpa);
+
+            if (blocking_message_scheduled) {
+                // Buffer the incoming message until the blocking message has been processed
+                scheduler.pending_messages.appendAssumeCapacity(incoming_message);
+                if (scheduler.pending_messages.items.len < scheduler.pending_messages.capacity) {
+                    scheduler.select.async(.incoming_message, Scheduler.readMessage, .{ options.reader, gpa });
+                } else {
+                    // Do not schedule a message read until the blocking
+                    // message has been processed because there would be no
+                    // buffer space to store the message.
+                }
+                continue;
+            } else {
+                std.debug.assert(scheduler.pending_messages.items.len == 0);
+            }
+
+            if (incoming_message.message == .notification and incoming_message.message.notification.params == .exit) {
+                try scheduler.processBlockingTask(server, incoming_message);
+                std.debug.assert(!server.keepRunning());
+                break;
+            }
+            if (incoming_message.message == .notification and incoming_message.message.notification.params == .@"$/cancelRequest") {
+                const target_id = incoming_message.message.notification.params.@"$/cancelRequest".id;
+                const task: *Scheduler.AsyncTask = for (scheduler.async_tasks.items) |*task| {
+                    const task_id = task.id orelse continue;
+                    if (task_id.eql(target_id)) break task;
+                } else continue;
+                try task.future.cancel(io); // TODO
+            }
+
+            if (isBlockingMessage(incoming_message.message)) {
+                scheduler.select.async(.processed_blocking_message, Scheduler.processBlockingTask, .{ &scheduler, server, incoming_message });
+                blocking_message_scheduled = true;
+            } else {
+                const task = scheduler.async_tasks.addOneBounded() catch task: {
+                    scheduler.awaitAsyncTask(scheduler.async_tasks.lastPtr().?);
+                    break :task scheduler.async_tasks.addOneAssumeCapacity();
+                };
+                const id = switch (incoming_message.message) {
+                    .request => |request| request.id,
+                    .notification, .response => null,
+                };
+                task.* = .{
+                    .id = id,
+                    .future = io.async(Scheduler.processMessage, .{ server, incoming_message }),
+                };
+            }
+
+            scheduler.select.async(.incoming_message, Scheduler.readMessage, .{ options.reader, gpa });
+            std.debug.assert(server.keepRunning());
+        },
+        .processed_blocking_message => |maybe_err| {
+            std.debug.assert(server.keepRunning());
+            std.debug.assert(blocking_message_scheduled);
+            blocking_message_scheduled = false;
+
+            try maybe_err;
+
+            const pending_message_stalled = scheduler.pending_messages.items.len == scheduler.pending_messages.capacity;
+
+            // TODO
+            // - remove repeated `orderedRemove` calls
+            // - handle `$/cancelRequest` messages immediately
+            // - exit message
+            while (scheduler.pending_messages.items.len > 0) {
+                const incoming_message = scheduler.pending_messages.orderedRemove(0);
+
+                if (isBlockingMessage(incoming_message.message)) {
+                    scheduler.select.async(.processed_blocking_message, Scheduler.processBlockingTask, .{ &scheduler, server, incoming_message });
+                    blocking_message_scheduled = true;
+                    break;
+                } else {
+                    const task = scheduler.async_tasks.addOneBounded() catch task: {
+                        scheduler.awaitAsyncTask(scheduler.async_tasks.lastPtr().?);
+                        break :task scheduler.async_tasks.addOneAssumeCapacity();
+                    };
+                    const id = switch (incoming_message.message) {
+                        .request => |request| request.id,
+                        .notification, .response => null,
+                    };
+                    task.* = .{
+                        .id = id,
+                        .future = io.async(Scheduler.processMessage, .{ server, incoming_message }),
+                    };
+                }
+            }
+
+            if (pending_message_stalled) {
+                // The buffer space for incoming messages had filled up so a
+                // message read needs to be scheduled again
+                scheduler.select.async(.incoming_message, Scheduler.readMessage, .{ options.reader, gpa });
+            } else {
+                // A message read has already been scheduled
+            }
+        },
+        .outgoing_message => |void_or_err| try void_or_err,
+    };
 }
 
 pub fn sendJsonMessageSync(server: *Server, json_message: []const u8) Error!?[]u8 {
@@ -1454,7 +1663,7 @@ pub fn sendJsonMessageSync(server: *Server, json_message: []const u8) Error!?[]u
         .{ .ignore_unknown_fields = true, .max_value_len = null, .allocate = .alloc_always },
     ) catch return error.ParseError;
     defer parsed_message.deinit();
-    return try server.processMessage(parsed_message.arena.allocator(), parsed_message.value);
+    return try server.processMessage(.{ .arena = parsed_message.arena.state, .message = parsed_message.value });
 }
 
 pub fn sendRequestSync(server: *Server, arena: std.mem.Allocator, comptime method: []const u8, params: lsp.ParamsType(method)) Error!lsp.ResultType(method) {
@@ -1512,6 +1721,7 @@ pub fn sendNotificationSync(server: *Server, arena: std.mem.Allocator, comptime 
         .@"workspace/didChangeWatchedFiles" => try server.didChangeWatchedFilesHandler(arena, params),
         .@"workspace/didChangeWorkspaceFolders" => try server.didChangeWorkspaceFoldersHandler(arena, params),
         .@"workspace/didChangeConfiguration" => try server.didChangeConfigurationHandler(arena, params),
+        .@"$/cancelRequest" => {},
         .other => {},
     };
 }
@@ -1526,18 +1736,38 @@ pub fn sendMessageSync(server: *Server, arena: std.mem.Allocator, comptime metho
     } else unreachable;
 }
 
-fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message) Error!?[]u8 {
-    const tracy_zone = tracy.trace(@src());
-    defer tracy_zone.end();
+const TypedErasedResponse = struct {
+    arena: std.heap.ArenaAllocator.State,
+    payload: *anyopaque,
+    foo: *const fn (response: *const TypedErasedResponse) void,
+};
 
-    try server.validateMessage(message);
+fn processMessage(server: *Server, incoming_message: Scheduler.IncomingMessage) void {
+    const gpa = server.allocator;
+
+    const message = incoming_message.message;
+    var arena_allocator = incoming_message.arena.promote(gpa);
+    defer arena_allocator.deinit();
+    const arena = arena_allocator.allocator();
+
+    server.validateMessage(message) catch |err| {
+        _ = err;
+    };
 
     switch (message) {
         .request => |request| switch (request.params) {
-            .other => return try server.sendToClientResponse(request.id, @as(?void, null)),
+            .other => {
+                try server.sendToClientMessage(lsp.TypedJsonRPCResponse(?void), .{
+                    .id = request.id,
+                    .result_or_error = .{ .result = null },
+                });
+            },
             inline else => |params, method| {
                 const result = try server.sendRequestSync(arena, @tagName(method), params);
-                return try server.sendToClientResponse(request.id, result);
+                try server.sendToClientMessage(lsp.TypedJsonRPCResponse(@TypeOf(result)), .{
+                    .id = request.id,
+                    .result_or_error = .{ .result = result },
+                });
             },
         },
         .notification => |notification| switch (notification.params) {
@@ -1545,49 +1775,6 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message) E
             inline else => |params, method| try server.sendNotificationSync(arena, @tagName(method), params),
         },
         .response => |response| try server.handleResponse(response),
-    }
-    return null;
-}
-
-fn processMessageReportError(server: *Server, arena_state: std.heap.ArenaAllocator.State, message: Message) std.Io.Cancelable!void {
-    var arena_allocator = arena_state.promote(server.allocator);
-    defer arena_allocator.deinit();
-
-    if (server.processMessage(arena_allocator.allocator(), message)) |json_message| {
-        server.allocator.free(json_message orelse return);
-    } else |err| {
-        if (err == error.Canceled) return error.Canceled;
-        log.err("failed to process {f}: {}", .{ fmtMessage(message), err });
-        if (@errorReturnTrace()) |trace| {
-            std.debug.dumpErrorReturnTrace(trace);
-        }
-
-        switch (message) {
-            .request => |request| {
-                const json_message = server.sendToClientResponseError(request.id, .{
-                    .code = @fromBackingInt(switch (err) {
-                        error.Canceled => unreachable, // checked above
-                        error.OutOfMemory => @backingInt(types.ErrorCodes.InternalError),
-                        error.ParseError => @backingInt(types.ErrorCodes.ParseError),
-                        error.InvalidRequest => @backingInt(types.ErrorCodes.InvalidRequest),
-                        error.MethodNotFound => @backingInt(types.ErrorCodes.MethodNotFound),
-                        error.InvalidParams => @backingInt(types.ErrorCodes.InvalidParams),
-                        error.InternalError => @backingInt(types.ErrorCodes.InternalError),
-                        error.ServerNotInitialized => @backingInt(types.ErrorCodes.ServerNotInitialized),
-                        error.RequestFailed => @backingInt(types.LSPErrorCodes.RequestFailed),
-                        error.ServerCancelled => @backingInt(types.LSPErrorCodes.ServerCancelled),
-                        error.ContentModified => @backingInt(types.LSPErrorCodes.ContentModified),
-                        error.RequestCancelled => @backingInt(types.LSPErrorCodes.RequestCancelled),
-                    }),
-                    .message = @errorName(err),
-                }) catch |send_err| switch (send_err) {
-                    error.Canceled => return error.Canceled,
-                    else => return,
-                };
-                server.allocator.free(json_message);
-            },
-            .notification, .response => return,
-        }
     }
 }
 
@@ -1609,7 +1796,6 @@ fn validateMessage(server: *const Server, message: Message) Error!void {
 
     // https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#dollarRequests
     if (message == .request and std.mem.startsWith(u8, method, "$/")) return error.MethodNotFound;
-    if (message == .notification and std.mem.startsWith(u8, method, "$/")) return;
 
     switch (server.status) {
         .uninitialized => blk: {

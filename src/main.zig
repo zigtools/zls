@@ -556,16 +556,10 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
     };
 
     var read_buffer: [256]u8 = undefined;
-    var stdio_transport: zls.lsp.Transport.Stdio = .init(&read_buffer, .stdin(), .stdout());
+    var stdin_file_reader = std.Io.File.stdin().reader(io, &read_buffer);
+    var stdout_file_writer = std.Io.File.stdout().writer(io, &.{});
 
-    var thread_safe_transport: zls.lsp.ThreadSafeTransport(.{
-        .thread_safe_read = false,
-        .thread_safe_write = true,
-    }) = .init(&stdio_transport.transport);
-
-    const transport: *zls.lsp.Transport = &thread_safe_transport.transport;
-
-    log_transport = if (result.disable_lsp_logs) null else transport;
+    // log_transport = if (result.disable_lsp_logs) null else transport;
     log_stderr = result.enable_stderr_logs;
     log_level = result.log_level orelse log_level;
     defer {
@@ -586,14 +580,16 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
     const server: *zls.Server = try .create(.{
         .io = io,
         .allocator = allocator,
-        .transport = transport,
         .config_manager = &config_manager,
     });
     defer server.destroy();
 
     try loadConfiguration(io, allocator, &environ_map, server, result.config_path);
 
-    try server.loop();
+    try server.loop(.{
+        .reader = &stdin_file_reader.interface,
+        .writer = &stdout_file_writer.interface,
+    });
 
     switch (server.status) {
         .exiting_failure => return 1,
