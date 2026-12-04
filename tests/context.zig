@@ -50,7 +50,6 @@ pub const Context = struct {
         const server: *zls.Server = try .create(.{
             .io = io,
             .allocator = allocator,
-            .transport = null,
             .config_manager = &cached_config_manager.?,
         });
         errdefer server.destroy();

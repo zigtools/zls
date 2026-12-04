@@ -29,7 +29,6 @@ test "LSP lifecycle" {
     var server: *zls.Server = try .create(.{
         .io = io,
         .allocator = allocator,
-        .transport = null,
         .config_manager = &config_manager,
     });
     defer server.destroy();
