@@ -90,8 +90,6 @@ pub const Builder = struct {
 
         var remove_capture_actions: std.AutoHashMapUnmanaged(types.Range, void) = .empty;
 
-        try handleUnorganizedImport(builder);
-
         if (error_bundle.errorMessageCount() == 0) return; // `getMessages` can't be called on an empty ErrorBundle
         for (error_bundle.getMessages()) |msg_index| {
             const err = error_bundle.getErrorMessage(msg_index);
@@ -152,6 +150,18 @@ pub const Builder = struct {
         const source_index = offsets.positionToIndex(tree.source, range.start, builder.offset_encoding);
 
         const ctx = try Analyser.getPositionContext(builder.arena, tree, source_index, true);
+
+        const imports = try getImportsDecls(builder, builder.arena);
+        for (imports) |import_decl| {
+            if (import_decl.parent_name != null) continue;
+            const start = tree.tokenStart(tree.firstToken(import_decl.var_decl));
+            const end = import_decl.getSourceEndIndex(tree, false);
+            if (start <= source_index and source_index < end) {
+                try handleUnorganizedImport(builder);
+                break;
+            }
+        }
+
         if (ctx != .string_literal) return;
 
         var token_idx = offsets.sourceIndexToTokenIndex(tree, source_index).pickPreferred(&.{ .string_literal, .multiline_string_literal_line }, tree) orelse return;
