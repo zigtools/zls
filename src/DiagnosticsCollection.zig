@@ -600,7 +600,7 @@ test "DiagnosticsCollection - compile_log_text" {
     try std.testing.expectEqual(null, diagnostics.items[0].relatedInformation);
 }
 
-const testing_src_path = switch (@import("builtin").os.tag) {
+const testing_src_path = switch (@import("builtin").target.os.tag) {
     .windows => "C:\\sample.zig",
     else => "/sample.zig",
 };
