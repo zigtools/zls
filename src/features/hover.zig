@@ -440,6 +440,158 @@ fn hoverDefinitionFieldAccess(
     };
 }
 
+fn hoverStringLiteral(
+    handle: *DocumentStore.Handle,
+    token_index: Ast.TokenIndex,
+    arena: std.mem.Allocator,
+    markup_kind: types.MarkupKind,
+) error{OutOfMemory}!?[]const u8 {
+    const tree = &handle.tree;
+    const tag = tree.tokenTag(token_index);
+    var max_width: usize = 0;
+    // display this if not valid utf8
+    var plaintext_str: []const u8 = undefined;
+
+    const string = blk: switch (tag) {
+        .string_literal,
+        => {
+            const string = ast.utf8Slice(tree.*, arena, token_index) catch {
+                const string = tree.tokenSlice(token_index);
+                plaintext_str = string;
+                max_width = string.len;
+                break :blk string;
+            };
+            plaintext_str = tree.tokenSlice(token_index);
+            max_width = if (std.unicode.utf8ValidateSlice(string)) string.len else plaintext_str.len;
+            break :blk string;
+        },
+        .multiline_string_literal_line => {
+            var start: u32 = token_index - 1;
+            blk1: while (true) {
+                switch (tree.tokenTag(start)) {
+                    .multiline_string_literal_line => {
+                        start -= 1;
+                    },
+                    else => {
+                        start += 1;
+                        break :blk1;
+                    },
+                }
+            }
+            const string_utf8 = ast.utf8Slice(tree.*, arena, start) catch blkutf8: {
+                const string = tree.tokenSlice(start);
+                break :blkutf8 string;
+            };
+            plaintext_str = tree.tokenSlice(start);
+            var acc_string: []const u8 = string_utf8;
+            max_width = acc_string.len;
+            blk1: while (true) {
+                start += 1;
+                switch (tree.tokenTag(start)) {
+                    .multiline_string_literal_line => {
+                        const cur_str = ast.utf8Slice(tree.*, arena, start) catch {
+                            const in_str = tree.tokenSlice(start);
+                            const current = try std.fmt.allocPrint(arena, "{s}\n{s}", .{ acc_string, in_str });
+                            const cur_display = try std.fmt.allocPrint(arena, "{s}\n{s}", .{ plaintext_str, in_str });
+                            max_width = @max(in_str.len, max_width);
+                            acc_string = current;
+                            plaintext_str = cur_display;
+                            continue;
+                        };
+                        const current = try std.fmt.allocPrint(arena, "{s}\n{s}", .{ acc_string, cur_str });
+                        const token_slice = tree.tokenSlice(start);
+                        const cur_display = try std.fmt.allocPrint(arena, "{s}\n{s}", .{ plaintext_str, token_slice });
+                        max_width = @max(cur_str.len, max_width);
+                        acc_string = current;
+                        plaintext_str = cur_display;
+                    },
+                    else => {
+                        break :blk1;
+                    },
+                }
+            }
+            // trim extra \\ to fix tests, not sure if ever relevant outside of the tests
+            // const trimmed = std.mem.trimStart(u8, acc_string, "\\\\");
+            // const size = std.mem.replacementSize(u8, trimmed, "\n\\\\", "\n");
+            // const replaced = try arena.alloc(u8, size);
+            // _ = std.mem.replace(u8, trimmed, "\n\\\\", "\n", replaced);
+
+            break :blk acc_string;
+        },
+        else => {
+            return null;
+        },
+    };
+    const byte_length = string.len;
+    const plaintext_byte_length = plaintext_str.len;
+    const is_utf8 = std.unicode.utf8ValidateSlice(string);
+    const validity = if (is_utf8) "Valid UTF8" else "Invalid UTF8";
+    const plaintext_length = std.unicode.utf8CountCodepoints(plaintext_str) catch 0;
+    const length = std.unicode.utf8CountCodepoints(string) catch plaintext_length;
+
+    switch (markup_kind) {
+        .markdown => {
+            return if (is_utf8 and !std.mem.eql(u8, string, plaintext_str)) try std.fmt.allocPrint(arena,
+                \\| PLAIN --{[dash]s:-<[max_width]} |
+                \\{[display_string]s}
+                \\| {[byte_length_header]s: <20} | {[plain_byte_length]d: <[pad_len]} |
+                \\| {[utf8_codepoint_header]s: <20} | {[plain_length]d: <[pad_len]} |
+                \\| DECODED {[dash]s:-<[max_width]} |
+                \\{[string]s}
+                \\| {[byte_length_header]s: <20} | {[byte_length]d: <[pad_len]} |
+                \\| {[utf8_codepoint_header]s: <20} | {[length]d: <[pad_len]} |
+                \\| --------{[dash]s:-<[max_width]} |
+                \\| {[validity_header]s: <20} | {[validity]s: <[pad_len]} |
+            , .{
+                .max_width = max_width - 8,
+                .string = string,
+                .display_string = plaintext_str,
+                .dash = "-",
+                .validity_header = "Validity",
+                .byte_length_header = "Byte Length",
+                .utf8_codepoint_header = "UTF8 Codepoint Count",
+                .validity = validity,
+                .pad_len = validity.len,
+                .plain_byte_length = plaintext_byte_length,
+                .plain_length = plaintext_length,
+                .byte_length = byte_length,
+                .length = length,
+            }) else try std.fmt.allocPrint(arena,
+                \\| {[dash]s:-<[max_width]} |
+                \\{[string]s}
+                \\| {[dash]s:-<[max_width]} |
+                \\| {[validity_header]s: <20} | {[validity]s: <[pad_len]} |
+                \\| {[byte_length_header]s: <20} | {[byte_length]d: <[pad_len]} |
+                \\| {[utf8_codepoint_header]s: <20} | {[length]d: <[pad_len]} |
+            , .{
+                .max_width = max_width,
+                .dash = "-",
+                .string = if (is_utf8) string else plaintext_str,
+                .validity_header = "Validity",
+                .byte_length_header = "Byte Length",
+                .utf8_codepoint_header = "UTF8 Codepoint Count",
+                .validity = validity,
+                .pad_len = validity.len,
+                .byte_length = byte_length,
+                .length = length,
+            });
+        },
+        .plaintext, .unknown_value => {
+            return try std.fmt.allocPrint(arena,
+                \\ String: {[string]s}
+                \\ Validity: {[validity]s}
+                \\ Byte Length: {[byte_length]d}
+                \\ UTF8 Codepoint Count: {[length]d}
+            , .{
+                .string = string,
+                .validity = validity,
+                .byte_length = byte_length,
+                .length = length,
+            });
+        },
+    }
+}
+
 fn hoverNumberLiteral(
     handle: *DocumentStore.Handle,
     token_index: Ast.TokenIndex,
@@ -488,6 +640,30 @@ fn hoverNumberLiteral(
             .{ .sign = if (is_negative) "-" else "", .number = number },
         ),
     }
+}
+
+fn hoverDefinitionStringLiteral(
+    arena: std.mem.Allocator,
+    handle: *DocumentStore.Handle,
+    source_index: usize,
+    markup_kind: types.MarkupKind,
+    offset_encoding: offsets.Encoding,
+) error{OutOfMemory}!?types.Hover {
+    const tracy_zone = tracy.trace(@src());
+    defer tracy_zone.end();
+
+    const tree = &handle.tree;
+    const token_index = offsets.sourceIndexToTokenIndex(tree, source_index).pickPreferred(&.{ .string_literal, .multiline_string_literal_line }, tree) orelse return null;
+    const str_loc = offsets.tokenToLoc(tree, token_index);
+    const hover_text = (try hoverStringLiteral(handle, token_index, arena, markup_kind)) orelse return null;
+
+    return .{
+        .contents = .{ .markup_content = .{
+            .kind = markup_kind,
+            .value = hover_text,
+        } },
+        .range = offsets.locToRange(handle.tree.source, str_loc, offset_encoding),
+    };
 }
 
 fn hoverDefinitionNumberLiteral(
@@ -562,6 +738,7 @@ pub fn hover(
         .label_access, .label_decl => |loc| try hoverDefinitionLabel(analyser, arena, handle, source_index, loc, markup_kind, offset_encoding),
         .enum_literal => try hoverDefinitionEnumLiteral(analyser, arena, handle, source_index, markup_kind, offset_encoding),
         .number_literal, .char_literal => try hoverDefinitionNumberLiteral(arena, handle, source_index, markup_kind, offset_encoding),
+        .string_literal => try hoverDefinitionStringLiteral(arena, handle, source_index, markup_kind, offset_encoding),
         else => null,
     };
 

@@ -14,6 +14,33 @@ const Ast = std.zig.Ast;
 const Node = Ast.Node;
 const full = Ast.full;
 
+pub fn utf8Slice(tree: Ast, alloc: std.mem.Allocator, token_index: Ast.TokenIndex) error{ OutOfMemory, Overflow, InvalidCharacter }![]const u8 {
+    var tokenizer: std.zig.Tokenizer = .{
+        .buffer = tree.source,
+        .index = tree.tokenStart(token_index),
+    };
+    const token = tokenizer.next();
+    const source_slice = tree.source[token.loc.start..token.loc.end];
+
+    var utf8_list = try std.ArrayList(u8).initCapacity(alloc, source_slice.len);
+    defer utf8_list.deinit(alloc);
+
+    var i: usize = 0;
+    while (i < source_slice.len) {
+        // check for hex code \xNN
+        if (i + 3 < source_slice.len and source_slice[i] == '\\' and source_slice[i + 1] == 'x') {
+            const hex_str = source_slice[i + 2 .. i + 4];
+            const byte = try std.fmt.parseInt(u8, hex_str, 16);
+            try utf8_list.append(alloc, byte);
+            i += 4; // Increment i past \xNN
+        } else {
+            try utf8_list.append(alloc, source_slice[i]);
+            i += 1;
+        }
+    }
+    // try utf8_list.appendSlice(alloc, "\u{E9}");
+    return utf8_list.toOwnedSlice(alloc);
+}
 fn fullPtrTypeComponents(tree: *const Ast, info: full.PtrType.Components) full.PtrType {
     const size: std.lang.Type.Pointer.Size = switch (tree.tokenTag(info.main_token)) {
         .asterisk => .one,
