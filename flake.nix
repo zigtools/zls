@@ -69,7 +69,7 @@
                 PACKAGE_DIR=${pkgs.callPackage ./deps.nix {}}
               '';
               buildPhase = ''
-                zig build install --system $PACKAGE_DIR -Dtarget=${target} -Doptimize=ReleaseSafe -Dversion-string=${zlsVersionFull} --color off --prefix $out
+                zig build install --system $PACKAGE_DIR -Dtarget=${target} -Doptimize=safe -Dversion-string=${zlsVersionFull} --color off --prefix $out
               '';
               checkPhase = ''
                 zig build test --system $PACKAGE_DIR -Dtarget=${target} -Dversion-string=${zlsVersionFull} --color off

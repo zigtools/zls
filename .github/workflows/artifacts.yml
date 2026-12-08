@@ -65,7 +65,7 @@ jobs:
         if: env.SKIP_DEPLOY != 'true'
         run: |
           echo "${MINISIGN_SECRET_FILE}" > minisign.key
-          zig build release -Drelease-minisign -Doptimize=ReleaseSafe --summary all
+          zig build release -Drelease-minisign -Doptimize=safe --summary all
           rm -f minisign.key
         env:
           MINISIGN_SECRET_FILE: ${{ secrets.MINISIGN_SECRET_FILE }}

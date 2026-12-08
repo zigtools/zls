@@ -46,7 +46,7 @@ var log_transport: ?*zls.lsp.Transport = null;
 var log_stderr: bool = true;
 /// Log messages to the given file.
 var log_file: ?std.Io.File = null;
-var log_level: std.log.Level = if (zig_builtin.mode == .debug) .debug else .info;
+var log_level: std.log.Level = if (zig_builtin.optimize == .debug) .debug else .info;
 
 fn logFn(
     comptime level: std.log.Level,
@@ -511,9 +511,9 @@ fn parseArgs(
 }
 
 pub fn main(init: std.process.Init.Minimal) !u8 {
-    const is_debug = exe_options.debug_gpa or switch (zig_builtin.mode) {
-        .Debug => true,
-        .ReleaseSafe, .ReleaseFast, .ReleaseSmall => zig_builtin.single_threaded,
+    const is_debug = exe_options.debug_gpa or switch (zig_builtin.optimize) {
+        .debug => true,
+        .safe, .fast, .small => zig_builtin.single_threaded,
     };
     var safe_allocator: if (is_debug) std.heap.SafeAllocator else void = if (is_debug) .init(std.heap.page_allocator, .{}) else {};
     const base_allocator = if (is_debug)
