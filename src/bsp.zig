@@ -424,6 +424,7 @@ fn loadBuildConfigurationInner(
                 .install_file,
                 .top_level,
                 .update_source_files,
+                .archive,
                 => {},
 
                 .compile => |compile| {
@@ -458,9 +459,6 @@ fn loadBuildConfigurationInner(
                             try generated_file_owner_map.putNoClobber(gpa, gf, step_index);
                         }
                     }
-                },
-                .translate_c => |translate_c| {
-                    try generated_file_owner_map.putNoClobber(gpa, translate_c.output_file, step_index);
                 },
                 .write_file => |write_file| {
                     try generated_file_owner_map.putNoClobber(gpa, write_file.generated_directory, step_index);

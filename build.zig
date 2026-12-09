@@ -29,6 +29,7 @@ const additional_tagged_release_targets = [_]std.Target.Query{
 };
 
 pub fn build(b: *Build) !void {
+    const p = b.package;
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -110,7 +111,7 @@ pub fn build(b: *Build) !void {
         break :blk b.createModule(.{ .root_source_file = version_data_path });
     };
 
-    if (b.isRoot()) { // zig build gen
+    if (p.isRoot()) { // zig build gen
         const gen_step = b.step("gen", "Regenerate config files");
 
         const update_source = b.addUpdateSourceFiles();
@@ -123,21 +124,22 @@ pub fn build(b: *Build) !void {
         update_source.addCopyFileToSource(gen_cmd.addOutputFileArg("schema.json"), "schema.json");
     }
 
-    if (b.isRoot()) { // zig build config-gen
+    if (p.isRoot()) { // zig build config-gen
         const gen_step = b.step("config-gen", "Run src/tools/config_gen.zig");
         const gen_cmd = b.addRunArtifact(gen_exe);
         gen_cmd.addPassthruArgs();
         gen_step.dependOn(&gen_cmd.step);
     }
 
-    if (b.isRoot()) { // zig build release
+    if (p.isRoot()) { // zig build release
         const targets = comptime if (zls_version.pre == null) release_targets ++ additional_tagged_release_targets else release_targets;
 
         var release_artifacts: [targets.len]*Build.Step.Compile = undefined;
         for (targets, &release_artifacts) |target_query, *artifact| {
-            const release_target = b.resolveTargetQuery(target_query);
+            var n = b.createNamespace();
+            const release_target = n.resolveTargetQuery(target_query);
 
-            const zls_release_module = createZLSModule(b, .{
+            const zls_release_module = createZLSModule(n, .{
                 .target = release_target,
                 .optimize = optimize,
                 .tracy_enable = tracy_enable,
@@ -146,13 +148,13 @@ pub fn build(b: *Build) !void {
                 .version_data = version_data_module,
             });
 
-            const known_folders_module = b.dependency("known_folders", .{
+            const known_folders_module = n.dependency("known_folders", .{
                 .target = release_target,
                 .optimize = optimize,
             }).module("known-folders");
 
-            const exe_module = b.createModule(.{
-                .root_source_file = b.path("src/main.zig"),
+            const exe_module = n.createModule(.{
+                .root_source_file = n.path("src/main.zig"),
                 .target = release_target,
                 .optimize = optimize,
                 .single_threaded = single_threaded,
@@ -166,7 +168,7 @@ pub fn build(b: *Build) !void {
                 },
             });
 
-            artifact.* = b.addExecutable(.{
+            artifact.* = n.addExecutable(.{
                 .name = "zls",
                 .root_module = exe_module,
                 .max_rss = if (optimize == .debug and target_query.os_tag == .wasi) 2_600_000_000 else 2_750_000_000,
@@ -185,7 +187,7 @@ pub fn build(b: *Build) !void {
         .build_options = build_options,
         .version_data = version_data_module,
     });
-    b.modules.put(b.allocator, "zls", zls_module) catch @panic("OOM");
+    p.modules.put(b.allocator, "zls", zls_module) catch @panic("OOM");
 
     const known_folders_module = b.dependency("known_folders", .{
         .target = target,
@@ -227,7 +229,7 @@ pub fn build(b: *Build) !void {
         check.dependOn(&exe_check.step);
     }
 
-    if (!b.isRoot()) return;
+    if (!p.isRoot()) return;
 
     const tests = b.addTest(.{
         .root_module = b.createModule(.{
@@ -312,6 +314,7 @@ pub fn build(b: *Build) !void {
 }
 
 fn getVersion(b: *Build) std.SemanticVersion {
+    const p = b.package;
     const version_string = b.option([]const u8, "version-string", "Override the version of this build. Must be a semantic version.");
     if (version_string) |semver_string| {
         return std.SemanticVersion.parse(semver_string) catch |err| {
@@ -320,7 +323,7 @@ fn getVersion(b: *Build) std.SemanticVersion {
     }
 
     if (zls_version.pre == null) return zls_version;
-    if (!b.isRoot()) {
+    if (!p.isRoot()) {
         return .{
             .major = zls_version.major,
             .minor = zls_version.minor,
@@ -332,7 +335,7 @@ fn getVersion(b: *Build) std.SemanticVersion {
     // Ensure git version changes get picked up.
     git: {
         const io = b.graph.io;
-        const git_file = b.root.openFile(io, ".git", .{ .allow_directory = false }) catch |err| switch (err) {
+        const git_file = p.root.openFile(io, ".git", .{ .allow_directory = false }) catch |err| switch (err) {
             error.IsDir => {
                 b.dependOnFileMetadata(b.path(".git/logs/HEAD"));
                 break :git;
@@ -363,7 +366,7 @@ fn getVersion(b: *Build) std.SemanticVersion {
         std.process.fatal("version info cannot be retrieved from git. ZLS version must be provided using -Dversion-string", .{});
     }
 
-    const root_path = b.fmt("{f}", .{b.root});
+    const root_path = b.fmt("{f}", .{p.root});
     const argv: []const []const u8 = &.{
         "git", "-C", root_path, "--git-dir", ".git", "describe", "--match", "*.*.*", "--tags",
     };
@@ -640,6 +643,7 @@ fn addAnalysisCases(
     test_step: *std.Build.Step,
     test_filters: []const []const u8,
 ) void {
+    const p = b.package;
     const cases_path = "tests/analysis";
 
     const check_exe = b.addExecutable(.{
@@ -649,14 +653,14 @@ fn addAnalysisCases(
             .target = target,
             .optimize = optimize,
             .imports = &.{
-                .{ .name = "zls", .module = b.modules.get("zls").? },
+                .{ .name = "zls", .module = p.modules.get("zls").? },
             },
         }),
     });
 
     b.dependOnDirectoryContents(b.path(cases_path));
 
-    var dir = b.root.openDir(b.graph.io, cases_path, .{ .iterate = true }) catch |err|
+    var dir = p.root.openDir(b.graph.io, cases_path, .{ .iterate = true }) catch |err|
         std.debug.panic("failed to open '{f}': {}", .{ b.path(cases_path), err });
     defer dir.close(b.graph.io);
 
