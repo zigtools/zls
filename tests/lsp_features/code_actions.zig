@@ -1254,6 +1254,40 @@ test "extract_namespace not implemented for now" {
     );
 }
 
+test "extract_namespace should not create new declarations when old one already exists" {
+    if (true) return error.SkipZigTest;
+
+    try testExtractNamespace(
+        \\const bar = @import("std");
+        \\const foo = bar.baz.foo;
+        \\test {
+        \\    _ = bar.baz.fo<cursor>o;    
+        \\}
+    ,
+        \\const bar = @import("std");
+        \\const foo = bar.baz.foo;
+        \\test {
+        \\    _ = foo;    
+        \\}
+    );
+
+    try testExtractNamespace(
+        \\const bar = @import("std");
+        \\const baz = bar.baz;
+        \\const foo = baz.foo;
+        \\test {
+        \\    _ = bar.baz.fo<cursor>o;    
+        \\}
+    ,
+        \\const bar = @import("std");
+        \\const baz = bar.baz;
+        \\const foo = baz.foo;
+        \\test {
+        \\    _ = foo;    
+        \\}
+    );
+}
+
 fn testAutofix(before: []const u8, after: []const u8) !void {
     try testDiagnostic(before, after, .{ .filter_kind = .@"source.fixAll", .want_zir = true }); // diagnostics come from std.zig.AstGen
     try testDiagnostic(before, after, .{ .filter_kind = .@"source.fixAll", .want_zir = false }); // diagnostics come from calling zig ast-check
