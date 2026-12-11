@@ -4,17 +4,20 @@ const std = @import("std");
 const Ast = std.zig.Ast;
 const Token = std.zig.Token;
 
-const DocumentStore = @import("../DocumentStore.zig");
-const DocumentScope = @import("../DocumentScope.zig");
+const tracy = @import("tracy");
+const types = @import("lsp").types;
+
 const Analyser = @import("../analysis.zig");
 const ast = @import("../ast.zig");
 const diff = @import("../diff.zig");
-const types = @import("lsp").types;
+const DocumentScope = @import("../DocumentScope.zig");
+const DocumentStore = @import("../DocumentStore.zig");
 const offsets = @import("../offsets.zig");
 const Server = @import("../Server.zig");
 const Uri = @import("../Uri.zig");
 const diagnostics_gen = @import("diagnostics.zig");
-const tracy = @import("tracy");
+
+const log = std.log.scoped(.code_actions);
 
 /// To report server capabilities
 pub const supported_code_actions: []const types.CodeAction.Kind = &.{
@@ -23,6 +26,7 @@ pub const supported_code_actions: []const types.CodeAction.Kind = &.{
     .source,
     .@"source.organizeImports",
     .@"source.fixAll",
+    .@"refactor.extract",
 };
 
 pub const Error = Analyser.Error || error{InvalidParams};
@@ -152,19 +156,28 @@ pub const Builder = struct {
         const source_index = offsets.positionToIndex(tree.source, range.start, builder.offset_encoding);
 
         const ctx = try Analyser.getPositionContext(builder.arena, tree, source_index, true);
-        if (ctx != .string_literal) return;
 
-        var token_idx = offsets.sourceIndexToTokenIndex(tree, source_index).pickPreferred(&.{ .string_literal, .multiline_string_literal_line }, tree) orelse return;
+        switch (ctx) {
+            .string_literal => {
+                var token_idx = offsets.sourceIndexToTokenIndex(tree, source_index).pickPreferred(&.{ .string_literal, .multiline_string_literal_line }, tree) orelse return;
 
-        // if `offsets.sourceIndexToTokenIndex` is called with a source index between two tokens, it will be the token to the right.
-        switch (tree.tokenTag(token_idx)) {
-            .string_literal, .multiline_string_literal_line => {},
-            else => token_idx -|= 1,
-        }
+                // if `offsets.sourceIndexToTokenIndex` is called with a source index between two tokens, it will be the token to the right.
+                switch (tree.tokenTag(token_idx)) {
+                    .string_literal, .multiline_string_literal_line => {},
+                    else => token_idx -|= 1,
+                }
 
-        switch (tree.tokenTag(token_idx)) {
-            .multiline_string_literal_line => try generateMultilineStringCodeActions(builder, token_idx),
-            .string_literal => try generateStringLiteralCodeActions(builder, token_idx),
+                switch (tree.tokenTag(token_idx)) {
+                    .multiline_string_literal_line => try generateMultilineStringCodeActions(builder, token_idx),
+                    .string_literal => try generateStringLiteralCodeActions(builder, token_idx),
+                    else => {},
+                }
+            },
+            .field_access => {
+                const token_idx = offsets.sourceIndexToTokenIndex(tree, source_index).pickPreferred(&.{.identifier}, tree) orelse return;
+
+                try generateExtractNamespaceCodeAction(builder, token_idx);
+            },
             else => {},
         }
     }
@@ -227,6 +240,155 @@ fn generateStringLiteralCodeActions(
         .kind = .refactor,
         .isPreferred = false,
         .edit = try builder.createWorkspaceEdit(&.{builder.createTextEditLoc(loc, result.items)}),
+    });
+}
+
+fn generateExtractNamespaceCodeAction(
+    builder: *Builder,
+    selected_token: Ast.TokenIndex,
+) error{OutOfMemory}!void {
+    const tracy_zone = tracy.trace(@src());
+    defer tracy_zone.end();
+
+    if (!builder.wantKind(.@"refactor.extract")) return;
+    const tree = &builder.handle.tree;
+
+    // this is only called if its field access which we dont support for now
+    std.debug.assert(.identifier == tree.tokenTag(selected_token));
+    std.debug.assert(.period == tree.tokenTag(selected_token - 1));
+
+    // const extraction_token_last = selected_token;
+    const first_period_or_ident: Ast.TokenIndex = if (std.mem.findLastNone(Token.Tag, tree.tokens.items(.tag)[0 .. selected_token - 1], &.{ .period, .identifier })) |token_before_first_identifier|
+        @intCast(token_before_first_identifier + 1)
+    else
+        0;
+
+    // fisrt token should be @<buildin_name>("string") or be identifier
+    const first_part_type: enum { identifier, import }, const extraction_token_first: u32 = blk: {
+        if (tree.tokenTag(first_period_or_ident) == .identifier) break :blk .{ .identifier, first_period_or_ident };
+
+        // e.g. @import("std")
+        const import_token_sequence: []const Token.Tag = &.{ .builtin, .l_paren, .string_literal, .r_paren };
+
+        if (std.mem.endsWith(Token.Tag, tree.tokens.items(.tag)[0..first_period_or_ident], import_token_sequence)) {
+            const buildin_index: u32 = @intCast(first_period_or_ident - import_token_sequence.len);
+            std.debug.assert(tree.tokenTag(buildin_index) == .builtin);
+            break :blk .{ .import, @intCast(first_period_or_ident - import_token_sequence.len) };
+        }
+
+        return;
+    };
+
+    const replace_token_range: [2]Ast.TokenIndex, const insert_index, const insert_prefix = switch (first_part_type) {
+        .identifier => scope_end_offset: {
+            const decl = try builder.analyser.lookupSymbolGlobal(
+                builder.handle,
+                offsets.tokenToSlice(tree, extraction_token_first),
+                tree.tokenStart(extraction_token_first),
+            ) orelse return;
+
+            const document_scope = try builder.handle.getDocumentScope();
+
+            const decl_ast_node = switch (decl.decl) {
+                .ast_node => |node| switch (tree.nodeTag(node)) {
+                    .global_var_decl,
+                    .local_var_decl,
+                    .simple_var_decl,
+                    .aligned_var_decl,
+                    => blk: {
+                        break :blk node;
+                    },
+                    .container_field,
+                    .container_field_init,
+                    .container_field_align,
+                    .fn_proto,
+                    .fn_proto_multi,
+                    .fn_proto_one,
+                    .fn_proto_simple,
+                    .fn_decl,
+                    => return,
+                    else => unreachable,
+                },
+                else => return,
+            };
+            const token_index = tree.nodeMainToken(decl_ast_node);
+
+            const source_index = tree.tokenStart(token_index);
+            const scope_index = Analyser.innermostScopeAtIndex(document_scope, source_index);
+            if (!document_scope.getScopeTag(scope_index).isContainer()) {
+                return;
+            }
+            const scope_ast_node = document_scope.getScopeAstNode(scope_index).?;
+            const scope_token_range = .{ tree.firstToken(scope_ast_node), tree.lastToken(scope_ast_node) + 1 };
+            const offset_bytes = offsets.lineSliceUntilIndex(tree.source, source_index);
+
+            std.debug.assert(tree.tokenTag(tree.lastToken(decl_ast_node) + 1) == .semicolon);
+            break :scope_end_offset .{
+                scope_token_range,
+                offsets.tokenToLoc(tree, tree.lastToken(decl_ast_node) + 1).end,
+                offset_bytes,
+            };
+        },
+        .import => .{
+            .{ 0, @intCast(tree.tokens.len -| 1) },
+            offsets.tokenToLoc(tree, @intCast(tree.tokens.len - 1)).end,
+            "",
+        },
+    };
+
+    const insert_part = offsets.locToSlice(tree.source, offsets.tokensToLoc(tree, extraction_token_first, selected_token));
+
+    const inserted_statement = try builder.arena.print("\n{s}const {s} = {s};", .{ insert_prefix, tree.tokenSlice(selected_token), insert_part });
+
+    var edits: std.ArrayList(types.TextEdit) = .empty;
+
+    var token_index: usize = replace_token_range[0];
+    outer: while (token_index < replace_token_range[1]) {
+        const extraction_tags = tree.tokens.items(.tag)[extraction_token_first .. selected_token + 1];
+        const first_token: Ast.TokenIndex = @intCast(std.mem.findPos(
+            Token.Tag,
+            tree.tokens.items(.tag),
+            token_index,
+            extraction_tags,
+        ) orelse break);
+        if (first_token >= replace_token_range[1]) break;
+        token_index = first_token + extraction_tags.len;
+
+        // `first_token` should be first in access chain
+        if (first_token > 0 and std.mem.findScalar(Token.Tag, &.{
+            .identifier,
+            .period,
+        }, tree.tokenTag(first_token - 1)) != null) {
+            continue;
+        }
+
+        std.debug.assert(first_token + extraction_tags.len <= tree.tokens.len);
+
+        for (first_token.., extraction_token_first..selected_token + 1) |source_token_idx, token_idx| {
+            if (!std.mem.eql(
+                u8,
+                offsets.tokenToSlice(tree, @intCast(token_idx)),
+                offsets.tokenToSlice(tree, @intCast(source_token_idx)),
+            )) {
+                continue :outer;
+            }
+        }
+
+        try edits.append(builder.arena, builder.createTextEditLoc(
+            .{
+                .start = offsets.tokenToLoc(tree, first_token).start,
+                .end = offsets.tokenToLoc(tree, @intCast(first_token + extraction_tags.len - 2)).end,
+            },
+            "",
+        ));
+    }
+    try edits.append(builder.arena, builder.createTextEditPos(insert_index, inserted_statement));
+
+    try builder.actions.append(builder.arena, .{
+        .title = "extract namespaces",
+        .kind = .@"refactor.extract",
+        .isPreferred = false,
+        .edit = try builder.createWorkspaceEdit(try edits.toOwnedSlice(builder.arena)),
     });
 }
 
