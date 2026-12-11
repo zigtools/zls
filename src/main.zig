@@ -205,10 +205,16 @@ fn @"zls env"(
     };
     defer if (global_config_dir) |path| allocator.free(path);
 
+    const zls_global_config_dir = if (global_config_dir) |config_dir| try std.Io.Dir.path.join(allocator, &.{ config_dir, "zls" }) else null;
+    defer if (zls_global_config_dir) |path| allocator.free(path);
+
     const local_config_dir = known_folders.getPath(io, allocator, environ_map, .local_configuration) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |e| return e,
     };
     defer if (local_config_dir) |path| allocator.free(path);
+
+    const zls_local_config_dir = if (local_config_dir) |config_dir| try std.Io.Dir.path.join(allocator, &.{ config_dir, "zls" }) else null;
+    defer if (zls_local_config_dir) |path| allocator.free(path);
 
     var config_result = try loadConfigFromSystem(io, allocator, environ_map);
     defer config_result.deinit(allocator);
@@ -235,8 +241,8 @@ fn @"zls env"(
     const env: Env = .{
         .version = zls.build_options.version_string,
         .global_cache_dir = zls_global_cache_dir,
-        .global_config_dir = global_config_dir,
-        .local_config_dir = local_config_dir,
+        .global_config_dir = zls_global_config_dir,
+        .local_config_dir = zls_local_config_dir,
         .config_file = config_file_path,
         .log_file = log_file_path,
     };
@@ -353,12 +359,25 @@ fn loadConfigFromSystem(io: std.Io, allocator: std.mem.Allocator, environ_map: *
         const folder_path = try known_folders.getPath(io, allocator, environ_map, folder) orelse continue;
         defer allocator.free(folder_path);
 
-        const config_path = try std.Io.Dir.path.join(allocator, &.{ folder_path, "zls.json" });
+        const config_path = try std.Io.Dir.path.join(allocator, &.{ folder_path, "zls", "zls.json" });
         defer allocator.free(config_path);
 
         const result = try loadConfigFromFile(io, allocator, config_path);
         switch (result) {
             .success, .failure => return result,
+            .not_found => {},
+        }
+
+        // TODO: Remove support for the deprecated config file location after the next tagged release.
+        const deprecated_config_path = try std.Io.Dir.path.join(allocator, &.{ folder_path, "zls.json" });
+        defer allocator.free(deprecated_config_path);
+
+        const deprecated_result = try loadConfigFromFile(io, allocator, deprecated_config_path);
+        switch (deprecated_result) {
+            .success, .failure => {
+                log.warn("The config file '{s}' is in a deprecated location and will be ignored in a future release. Move it to '{s}'.", .{ deprecated_config_path, config_path });
+                return deprecated_result;
+            },
             .not_found => continue,
         }
     }
