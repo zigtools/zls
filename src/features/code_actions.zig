@@ -26,6 +26,7 @@ pub const supported_code_actions: []const types.CodeAction.Kind = &.{
     .source,
     .@"source.organizeImports",
     .@"source.fixAll",
+    .@"refactor.extract",
 };
 
 pub const Error = Analyser.Error || error{InvalidParams};
