@@ -426,7 +426,7 @@ const ParseArgsResult = struct {
     log_level: ?std.log.Level = null,
     log_file_path: ?[]const u8 = null,
     zls_exe_path: []const u8 = "",
-    enable_stderr_logs: bool = false,
+    enable_stderr_logs: bool = true,
     disable_lsp_logs: bool = false,
 
     fn deinit(self: ParseArgsResult, allocator: std.mem.Allocator) void {
@@ -513,14 +513,14 @@ fn parseArgs(
 pub fn main(init: std.process.Init.Minimal) !u8 {
     const is_debug = exe_options.debug_gpa or switch (zig_builtin.optimize) {
         .debug => true,
-        .safe, .fast, .small => zig_builtin.single_threaded,
+        .safe, .fast, .small => !zig_builtin.link_libc and zig_builtin.single_threaded,
     };
     var safe_allocator: if (is_debug) std.heap.SafeAllocator else void = if (is_debug) .init(std.heap.page_allocator, .{}) else {};
     const base_allocator = if (is_debug)
         safe_allocator.allocator()
     else if (zig_builtin.link_libc)
         std.heap.c_allocator
-    else if (zig_builtin.target.os.tag == .wasi)
+    else if (zig_builtin.target.cpu.arch.isWasm())
         std.heap.wasm_allocator
     else
         std.heap.smp_allocator;
@@ -537,6 +537,8 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
     var threaded: std.Io.Threaded = .init(allocator, .{
         .environ = init.environ,
         .argv0 = .init(init.args),
+        .async_limit = .limited(4),
+        .concurrent_limit = .limited(4),
     });
     defer threaded.deinit();
     const io = threaded.io();
@@ -585,10 +587,14 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
 
     try loadConfiguration(io, allocator, &environ_map, server, result.config_path);
 
-    try server.loop(.{
+    server.loop(.{
         .reader = &stdin_file_reader.interface,
         .writer = &stdout_file_writer.interface,
-    });
+    }) catch |err| switch (err) {
+        error.ReadFailed => return stdin_file_reader.err.?,
+        error.WriteFailed => return stdout_file_writer.err.?,
+        else => |e| return e,
+    };
 
     switch (server.status) {
         .exiting_failure => return 1,

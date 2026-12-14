@@ -149,7 +149,7 @@ pub fn loadBuildConfiguration(
         .out = &stdin_writer.interface,
     };
 
-    const build_config = loadBuildConfigurationInner(
+    var build_config = loadBuildConfigurationInner(
         io,
         gpa,
         environ_map,
@@ -172,6 +172,7 @@ pub fn loadBuildConfiguration(
             return error.AlreadyReported;
         },
     };
+    errdefer build_config.deinit(gpa);
 
     client.serveBodylessMessage(.exit) catch |err| switch (err) {
         error.WriteFailed => switch (stdin_writer.err.?) {
