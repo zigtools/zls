@@ -72,6 +72,7 @@ const excluded_builtins_set: std.EnumArray(std.zig.BuiltinFn.Tag, bool) = .init(
     .frame = true,
     .Frame = true,
     .frame_address = true, // no parameters
+    .freeze = false,
     .has_decl = false,
     .has_field = false,
     .import = true,
