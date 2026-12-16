@@ -976,6 +976,318 @@ test "convert string literal to multiline - invalid" {
     );
 }
 
+test "extract_namespace" {
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.bar.ba<cursor>s;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const bas = std.bar.bas;
+        \\test {
+        \\    _ = bas;
+        \\}
+    );
+
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.b<cursor>ar.bas;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const bar = std.bar;
+        \\test {
+        \\    _ = bar.bas;
+        \\}
+    );
+
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.Array<cursor>List(u8).Slice;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const ArrayList = std.ArrayList;
+        \\test {
+        \\    _ = ArrayList(u8).Slice;
+        \\}
+    );
+
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.bar<cursor>.bas;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const bar = std.bar;
+        \\test {
+        \\    _ = bar.bas;
+        \\}
+    );
+
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.bar.<cursor>bas;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const bas = std.bar.bas;
+        \\test {
+        \\    _ = bas;
+        \\}
+    );
+
+    try testExtractNamespace(
+        \\test {
+        \\    _ = @import("foo.zig").ba<cursor>s;
+        \\}
+    ,
+        \\test {
+        \\    _ = bas;
+        \\}
+        \\const bas = @import("foo.zig").bas;
+    );
+}
+
+test "extract_namespace multiple instances" {
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.bar.ba<cursor>s;
+        \\    _ = std.bar.bas;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const bas = std.bar.bas;
+        \\test {
+        \\    _ = bas;
+        \\    _ = bas;
+        \\}
+    );
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.bar.bas;
+        \\    _ = std.bar.ba<cursor>s;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const bas = std.bar.bas;
+        \\test {
+        \\    _ = bas;
+        \\    _ = bas;
+        \\}
+    );
+
+    try testExtractNamespace(
+        \\const foo = @import("foo");
+        \\test {
+        \\    _ = foo.bar.bas.foo.b<cursor>ar.bas.foo.bar.bas;
+        \\}
+    ,
+        \\const foo = @import("foo");
+        \\const bar = foo.bar.bas.foo.bar;
+        \\test {
+        \\    _ = bar.bas.foo.bar.bas;
+        \\}
+    );
+}
+
+test "extract_namespace string literals" {
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.@"str<cursor>uct";
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const @"struct" = std.@"struct";
+        \\test {
+        \\    _ = @"struct";
+        \\}
+    );
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.@<cursor>"struct";
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const @"struct" = std.@"struct";
+        \\test {
+        \\    _ = @"struct";
+        \\}
+    );
+}
+
+test "extract_namespace two scopes" {
+    try testExtractNamespace(
+        \\const A = struct {
+        \\    const Inner = @import("foo");
+        \\    test {
+        \\        _ = Inner.f<cursor>oo;
+        \\    }
+        \\};
+        \\const B = struct {
+        \\    const Inner = @import("bar");
+        \\    test {
+        \\        _ = Inner.foo;
+        \\    }
+        \\};
+    ,
+        \\const A = struct {
+        \\    const Inner = @import("foo");
+        \\    const foo = Inner.foo;
+        \\    test {
+        \\        _ = foo;
+        \\    }
+        \\};
+        \\const B = struct {
+        \\    const Inner = @import("bar");
+        \\    test {
+        \\        _ = Inner.foo;
+        \\    }
+        \\};
+    );
+}
+
+test "extract_namespace intentionaly not supported" {
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.ArrayList(u8).ba<cursor>s;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\test {
+        \\    _ = std.ArrayList(u8).bas;
+        \\}
+    );
+}
+
+test "extract_namespace Local declaration" {
+    // should not do anything since its not implemented
+    try testExtractNamespace(
+        \\fn foo(bar: _) void {
+        \\    _ = bar.b<cursor>as;    
+        \\}
+    ,
+        \\fn foo(bar: _) void {
+        \\    _ = bar.bas;    
+        \\}
+    );
+
+    // this should not work
+    try testExtractNamespace(
+        \\const foo = struct {
+        \\    const bar = void;
+        \\    fn baz() void {
+        \\        _ = foo.b<cursor>ar;
+        \\    }
+        \\};
+    ,
+        \\const foo = struct {
+        \\    const bar = void;
+        \\    fn baz() void {
+        \\        _ = bar;
+        \\    }
+        \\};
+        \\const bar = foo.bar;
+    );
+}
+
+test "extract_namespace inner scope" {
+    try testExtractNamespace(
+        \\const foo = struct {
+        \\    const std = @import("std");
+        \\    fn baz() void {
+        \\        _ = std.mem.Alloc<cursor>ator;
+        \\    }
+        \\};
+    ,
+        \\const foo = struct {
+        \\    const std = @import("std");
+        \\    const Allocator = std.mem.Allocator;
+        \\    fn baz() void {
+        \\        _ = Allocator;
+        \\    }
+        \\};
+    );
+}
+
+test "extract_namespace not implemented for now" {
+    if (true) return error.SkipZigTest;
+
+    // for local variables it should extract to before first variable usage
+    try testExtractNamespace(
+        \\fn foo(bar: _) void {
+        \\    _ = bar.b<cursor>as;    
+        \\}
+    ,
+        \\fn foo(bar: _) void {
+        \\    const bas = bar.bas;
+        \\    _ = bas;    
+        \\}
+    );
+
+    // put global declarations next to existing once and not just at the bottom
+    try testExtractNamespace(
+        \\const std = @import("std");
+        \\const Allocator = std.mem.Allocator;
+        \\
+        \\test {
+        \\    _ = std.bar.<cursor>bas;
+        \\}
+    ,
+        \\const std = @import("std");
+        \\const Allocator = std.mem.Allocator;
+        \\const bas = std.bar.bas;
+        \\
+        \\test {
+        \\    _ = bas;
+        \\}
+    );
+}
+
+test "extract_namespace should not create new declarations when old one already exists" {
+    if (true) return error.SkipZigTest;
+
+    try testExtractNamespace(
+        \\const bar = @import("std");
+        \\const foo = bar.baz.foo;
+        \\test {
+        \\    _ = bar.baz.fo<cursor>o;    
+        \\}
+    ,
+        \\const bar = @import("std");
+        \\const foo = bar.baz.foo;
+        \\test {
+        \\    _ = foo;    
+        \\}
+    );
+
+    try testExtractNamespace(
+        \\const bar = @import("std");
+        \\const baz = bar.baz;
+        \\const foo = baz.foo;
+        \\test {
+        \\    _ = bar.baz.fo<cursor>o;    
+        \\}
+    ,
+        \\const bar = @import("std");
+        \\const baz = bar.baz;
+        \\const foo = baz.foo;
+        \\test {
+        \\    _ = foo;    
+        \\}
+    );
+}
+
 fn testAutofix(before: []const u8, after: []const u8) !void {
     try testDiagnostic(before, after, .{ .filter_kind = .@"source.fixAll", .want_zir = true }); // diagnostics come from std.zig.AstGen
     try testDiagnostic(before, after, .{ .filter_kind = .@"source.fixAll", .want_zir = false }); // diagnostics come from calling zig ast-check
@@ -1016,6 +1328,10 @@ fn testOrganizeImportsNoAction(source: []const u8) !void {
 
 fn testConvertString(before: []const u8, after: []const u8) !void {
     try testDiagnostic(before, after, .{ .filter_kind = .refactor });
+}
+
+fn testExtractNamespace(before: []const u8, after: []const u8) !void {
+    try testDiagnostic(before, after, .{ .filter_kind = .@"refactor.extract" });
 }
 
 fn testDiagnostic(
