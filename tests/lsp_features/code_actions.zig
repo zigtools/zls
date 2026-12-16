@@ -464,7 +464,7 @@ test "remove capture" {
 
 test "organize imports" {
     try testOrganizeImports(
-        \\const xyz = @import("xyz.zig");
+        \\const xyz = @im<cursor>port("xyz.zig");
         \\const abc = @import("abc.zig");
     ,
         \\const abc = @import("abc.zig");
@@ -476,7 +476,7 @@ test "organize imports" {
     // Builtin comes before build_options despite alphabetical order (they are different import kinds)
     // Case insensitive, pub is preserved
     try testOrganizeImports(
-        \\const std = @import("std");
+        \\const std = @im<cursor>port("std");
         \\const abc = @import("abc.zig");
         \\const build_options = @import("build_options");
         \\const builtin = @import("builtin");
@@ -505,7 +505,7 @@ test "organize imports" {
     );
     // Relative paths are sorted by import path
     try testOrganizeImports(
-        \\const y = @import("a/file2.zig");
+        \\const y = @im<cursor>port("a/file2.zig");
         \\const x = @import("a/file3.zig");
         \\const z = @import("a/file1.zig");
     ,
@@ -519,7 +519,7 @@ test "organize imports" {
 
 test "organize imports - bubbles up" {
     try testOrganizeImports(
-        \\const std = @import("std");
+        \\const std = @im<cursor>port("std");
         \\fn main() void {}
         \\const abc = @import("abc.zig");
         \\fn foo() void {}
@@ -540,7 +540,7 @@ test "organize imports - bottom placement" {
         \\    std.debug.print("Hello\n", .{});
         \\}
         \\
-        \\const xyz = @import("xyz.zig");
+        \\const xyz = @im<cursor>port("xyz.zig");
         \\const abc = @import("abc.zig");
         \\const std = @import("std");
     ,
@@ -567,7 +567,7 @@ test "organize imports - bottom placement with multiple functions" {
         \\
         \\const test_input = "test";
         \\
-        \\const xyz = @import("xyz.zig");
+        \\const xyz = @im<cursor>port("xyz.zig");
         \\const abc = @import("abc.zig");
         \\const std = @import("std");
     ,
@@ -590,7 +590,7 @@ test "organize imports - bottom placement with multiple functions" {
 test "organize imports - mixed placement defaults to bottom" {
     // When imports are mixed (both top and bottom), consolidate at bottom
     try testOrganizeImports(
-        \\const std = @import("std");
+        \\const std = @im<cursor>port("std");
         \\
         \\fn main() void {}
         \\
@@ -612,7 +612,7 @@ test "organize imports - mixed placement defaults to bottom" {
 test "organize imports - scope" {
     // Ignore imports not in root scope
     try testOrganizeImports(
-        \\const b = @import("a.zig");
+        \\const b = @im<cursor>port("a.zig");
         \\const a = @import("b.zig");
         \\fn main() void {
         \\  const y = @import("y");
@@ -636,7 +636,7 @@ test "organize imports - scope" {
 test "organize imports - comments" {
     // Doc comments are preserved
     try testOrganizeImports(
-        \\const xyz = @import("xyz.zig");
+        \\const xyz = @im<cursor>port("xyz.zig");
         \\/// Do not look inside
         \\const abc = @import("abc.zig");
     ,
@@ -651,7 +651,7 @@ test "organize imports - comments" {
         \\//! A module doc
         \\//! Another line
         \\
-        \\const abc = @import("abc.zig");
+        \\const abc = @im<cursor>port("abc.zig");
         \\const std = @import("std");
     ,
         \\//! A module doc
@@ -668,7 +668,7 @@ test "organize imports - comments" {
 test "organize imports - field access" {
     // field access on import
     try testOrganizeImports(
-        \\const xyz = @import("xyz.zig").a.long.chain;
+        \\const xyz = @im<cursor>port("xyz.zig").a.long.chain;
         \\const abc = @import("abc.zig");
     ,
         \\const abc = @import("abc.zig");
@@ -678,7 +678,7 @@ test "organize imports - field access" {
     );
     // declarations without @import move under the parent import
     try testOrganizeImports(
-        \\const xyz = @import("xyz.zig").a.long.chain;
+        \\const xyz = @im<cursor>port("xyz.zig").a.long.chain;
         \\const abc = @import("abc.zig");
         \\const abc_related = abc.related;
     ,
@@ -689,7 +689,7 @@ test "organize imports - field access" {
         \\
     );
     try testOrganizeImports(
-        \\const std = @import("std");
+        \\const std = @im<cursor>port("std");
         \\const builtin = @import("builtin");
         \\
         \\const mem = std.mem;
@@ -702,7 +702,7 @@ test "organize imports - field access" {
     );
     // Inverse chain of parents
     try testOrganizeImports(
-        \\const abc = @import("abc.zig");
+        \\const abc = @im<cursor>port("abc.zig");
         \\const isLower = ascii.isLower;
         \\const ascii = std.ascii;
         \\const std = @import("std");
@@ -717,7 +717,7 @@ test "organize imports - field access" {
     );
     // Parent chains are not mixed
     try testOrganizeImports(
-        \\const xyz = @import("xyz.zig");
+        \\const xyz = @im<cursor>port("xyz.zig");
         \\const abc = @import("abc.zig");
         \\const xyz_related = xyz.related;
         \\/// comment
@@ -736,7 +736,7 @@ test "organize imports - field access" {
 test "organize imports - @embedFile" {
     try testOrganizeImports(
         \\const foo = @embedFile("foo.zig");
-        \\const abc = @import("abc.zig");
+        \\const abc = @im<cursor>port("abc.zig");
         \\const bar = @embedFile("bar.zig");
     ,
         \\const abc = @import("abc.zig");
@@ -749,7 +749,7 @@ test "organize imports - @embedFile" {
 test "organize imports - edge cases" {
     // Withstands non-standard behavior
     try testOrganizeImports(
-        \\const std = @import("std");
+        \\const std = @im<cursor>port("std");
         \\const abc = @import("abc.zig");
         \\const std = @import("std");
     ,
@@ -766,13 +766,13 @@ test "organize imports - no action when already organized" {
     // Single import plus the trailing blank line that organize would normalize to.
     // https://github.com/zigtools/zls/issues/2523
     try testOrganizeImportsNoAction(
-        \\const a = @import("a");
+        \\const a = @im<cursor>port("a");
         \\
         \\
     );
     // Sorted imports from different kinds with the expected group separator and trailing blank line.
     try testOrganizeImportsNoAction(
-        \\const std = @import("std");
+        \\const std = @im<cursor>port("std");
         \\
         \\const abc = @import("abc.zig");
         \\
@@ -780,10 +780,19 @@ test "organize imports - no action when already organized" {
     );
     // Imports already sorted, separated from following decls by the expected blank line.
     try testOrganizeImportsNoAction(
-        \\const std = @import("std");
+        \\const std = @im<cursor>port("std");
         \\
         \\fn main() void {}
         \\
+    );
+}
+
+test "organize imports - no action outside an import statement" {
+    try testOrganizeImportsNoAction(
+        \\const z = @import("z.zig");
+        \\const a = @import("a.zig");
+        \\
+        \\fn ma<cursor>in() void {}
     );
 }
 
@@ -985,20 +994,22 @@ fn testOrganizeImports(before: []const u8, after: []const u8) !void {
     try testDiagnostic(before, after, .{ .filter_kind = .@"source.organizeImports" });
 }
 
-fn testOrganizeImportsNoAction(source: []const u8) !void {
+fn testOrganizeImportsNoAction(marked_source: []const u8) !void {
     var ctx: Context = try .init();
     defer ctx.deinit();
 
-    const range: types.Range = .{
-        .start = .{ .line = 0, .character = 0 },
-        .end = offsets.indexToPosition(source, source.len, ctx.server.offset_encoding),
-    };
+    var phr = try helper.collectClearPlaceholders(allocator, marked_source);
+    defer phr.deinit(allocator);
+    const placeholders = phr.locations.items(.new);
+    try std.testing.expectEqual(@as(usize, 1), placeholders.len);
+    const source = phr.new_source;
+    const point = offsets.indexToPosition(source, placeholders[0].start, ctx.server.offset_encoding);
 
     const uri = try ctx.addDocument(.{ .source = source });
 
     const params: types.CodeAction.Params = .{
         .textDocument = .{ .uri = uri.raw },
-        .range = range,
+        .range = .{ .start = point, .end = point },
         .context = .{
             .diagnostics = &.{},
             .only = &.{.@"source.organizeImports"},
@@ -1006,10 +1017,10 @@ fn testOrganizeImportsNoAction(source: []const u8) !void {
     };
 
     @setEvalBranchQuota(5000);
-    const response = try ctx.server.sendRequestSync(ctx.arena.allocator(), "textDocument/codeAction", params) orelse return;
+    const response = try ctx.server.sendRequestSync(ctx.arena.allocator(), "textDocument/codeAction", params) orelse return error.InvalidResponse;
 
     if (response.len != 0) {
-        std.debug.print("expected no organize-imports code action for already-organized source, got: {s}\n", .{response[0].code_action.title});
+        std.debug.print("expected no organize-imports code action, got: {s}\n", .{response[0].code_action.title});
         return error.UnexpectedOrganizeImportsAction;
     }
 }
