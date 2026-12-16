@@ -231,6 +231,75 @@ test "unknown value of unknown type" {
     );
 }
 
+test "string literal" {
+    try testHover(
+        \\const invalid = "\xC3\x28<cursor>"
+    ,
+        \\| ---------- |
+        \\"\xC3\x28"
+        \\| ---------- |
+        \\| Validity             | Invalid UTF8 |
+        \\| Byte Length          | 4            |
+        \\| UTF8 Codepoint Count | 10           |
+    );
+    try testHover("const foo = \"foo<cursor> bar\"",
+        \\| --------- |
+        \\"foo bar"
+        \\| --------- |
+        \\| Validity             | Valid UTF8 |
+        \\| Byte Length          | 9          |
+        \\| UTF8 Codepoint Count | 9          |
+    );
+    try testHover("const escape = \"<cursor>\u{E9}foo\"",
+        \\| ------- |
+        \\"éfoo"
+        \\| ------- |
+        \\| Validity             | Valid UTF8 |
+        \\| Byte Length          | 7          |
+        \\| UTF8 Codepoint Count | 6          |
+    );
+
+    try testHover(
+        \\const foo =
+        \\\\fo<cursor>o
+        \\\\bar
+    ,
+        \\| ----- |
+        \\\\foo
+        \\\\bar
+        \\| ----- |
+        \\| Validity             | Valid UTF8 |
+        \\| Byte Length          | 11         |
+        \\| UTF8 Codepoint Count | 11         |
+    );
+    try testHover(
+        \\const foo =
+        \\\\fo<cursor>o
+        \\\\euro \xE2\x82\xAC
+    ,
+        \\| PLAIN ---- |
+        \\\\foo
+        \\\\euro \xE2\x82\xAC
+        \\| Byte Length          | 25         |
+        \\| UTF8 Codepoint Count | 25         |
+        \\| DECODED -- |
+        \\\\foo
+        \\\\euro €
+        \\| Byte Length          | 16         |
+        \\| UTF8 Codepoint Count | 14         |
+        \\| ---------- |
+        \\| Validity             | Valid UTF8 |
+    );
+    try testHoverWithOptions(
+        \\const foo =
+        \\\\euro <cursor>\xE2\x82\xAC
+    ,
+        \\ String: \\euro €
+        \\ Validity: Valid UTF8
+        \\ Byte Length: 10
+        \\ UTF8 Codepoint Count: 8
+    , .{ .markup_kind = .plaintext });
+}
 test "builtin" {
     try testHover(
         \\@intFr<cursor>omBool(5);
@@ -1522,7 +1591,6 @@ fn testHoverWithOptions(
         server.offset_encoding,
     ) orelse {
         if (expected.len == 0) return;
-        std.debug.print("Server returned `null` as the result\n", .{});
         return error.InvalidResponse;
     };
 
