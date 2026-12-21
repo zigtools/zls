@@ -150,12 +150,12 @@ fn hoverSymbolWithType(
             var doc: []u8 = undefined;
             if (decl_handle.isCaptureByRef()) {
                 doc = try arena.print(
-                    "`{s}` captures a pointer to the value associated with the matching switch case.",
+                    "`{s}` captures a pointer to the matching value of this switch prong.",
                     .{name},
                 );
             } else {
                 doc = try arena.print(
-                    "`{s}` captures the value associated with the matching switch case.",
+                    "`{s}` captures the matching value of this switch prong.",
                     .{name},
                 );
             }
