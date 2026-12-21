@@ -1,4 +1,4 @@
-const std = @import("std");
+
 const zls = @import("zls");
 
 const Context = @import("../context.zig").Context;
@@ -182,7 +182,7 @@ test "switch_payload" {
         \\(u8)
         \\```
         \\
-        \\`num` captures the value associated with the matching switch case.
+        \\`num` captures the matching value of this switch prong.
     );
     try testHover(
         \\const letter = enum { a, b };
@@ -202,7 +202,7 @@ test "switch_payload" {
         \\(*u8)
         \\```
         \\
-        \\`num` captures a pointer to the value associated with the matching switch case.
+        \\`num` captures a pointer to the matching value of this switch prong.
     );
 }
 
