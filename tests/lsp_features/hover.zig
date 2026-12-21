@@ -224,7 +224,7 @@ test "switch_inline_tag_payload" {
         \\
         \\Go to [letter](untitled:///Untitled-0.zig#L1)
         \\
-        \\`tag` captures the matched tag for this inline switch case.
+        \\`tag` captures the comptime-known tag for this inlined switch prong.
     );
     try testHover(
         \\const letter = enum { a, b };
@@ -243,7 +243,7 @@ test "switch_inline_tag_payload" {
         \\
         \\Go to [letter](untitled:///Untitled-0.zig#L1)
         \\
-        \\`tag` captures the matched tag for this inline switch case.
+        \\`tag` captures the comptime-known tag for this inlined switch prong.
     );
 }
 

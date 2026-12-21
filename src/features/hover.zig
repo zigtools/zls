@@ -165,7 +165,7 @@ fn hoverSymbolWithType(
         .switch_inline_tag_payload => def: {
             const name = tree.tokenSlice(decl_handle.nameToken());
             const doc = try arena.print(
-                "`{s}` captures the matched tag for this inline switch case.",
+                "`{s}` captures the comptime-known tag for this inlined switch prong.",
                 .{name},
             );
             try doc_strings.append(arena, doc);
