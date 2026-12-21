@@ -79,111 +79,19 @@ fn hoverSymbolWithType(
             else => unreachable,
         },
         .function_parameter => |payload| ast.paramSlice(tree, payload.get(tree).?, false),
-        .optional_payload => |opt_payload| def: {
-            const name = tree.tokenSlice(opt_payload.identifier);
-            const condition = offsets.nodeToSlice(tree, opt_payload.condition);
-
-            var doc: []u8 = undefined;
-            if (decl_handle.isCaptureByRef()) {
-                doc = try arena.print(
-                    "`{s}` captures a pointer to the unwrapped value of `{s}` when it is not null.",
-                    .{ name, condition },
-                );
-            } else {
-                doc = try arena.print(
-                    "`{s}` captures the unwrapped value of `{s}` when it is not null.",
-                    .{ name, condition },
-                );
-            }
-            try doc_strings.append(arena, doc);
-            break :def tree.tokenSlice(decl_handle.nameToken());
-        },
-        .error_union_payload => |payload| def: {
-            const name = tree.tokenSlice(payload.identifier);
-            const condition = offsets.nodeToSlice(tree, payload.condition);
-
-            var doc: []u8 = undefined;
-            if (decl_handle.isCaptureByRef()) {
-                doc = try arena.print(
-                    "`{s}` captures a pointer to the successful value of `{s}` when it is not an error.",
-                    .{ name, condition },
-                );
-            } else {
-                doc = try arena.print(
-                    "`{s}` captures the successful value of `{s}` when it is not an error.",
-                    .{ name, condition },
-                );
-            }
-            try doc_strings.append(arena, doc);
-            break :def tree.tokenSlice(decl_handle.nameToken());
-        },
-        .error_union_error => |payload| def: {
-            const name = tree.tokenSlice(payload.identifier);
-            const doc = try arena.print(
-                "`{s}` captures the error handled by this construct.",
-                .{name},
-            );
-            try doc_strings.append(arena, doc);
-            break :def tree.tokenSlice(decl_handle.nameToken());
-        },
-        .for_loop_payload => |payload| def: {
-            const name = tree.tokenSlice(payload.identifier);
-
-            var doc: []u8 = undefined;
-            if (decl_handle.isCaptureByRef()) {
-                doc = try arena.print(
-                    "`{s}` captures a pointer to the current element for this iteration.",
-                    .{name},
-                );
-            } else {
-                doc = try arena.print(
-                    "`{s}` captures the current element or range value for this iteration.",
-                    .{name},
-                );
-            }
-            try doc_strings.append(arena, doc);
-            break :def tree.tokenSlice(decl_handle.nameToken());
-        },
-        .switch_payload => def: {
-            const name = tree.tokenSlice(decl_handle.nameToken());
-
-            var doc: []u8 = undefined;
-            if (decl_handle.isCaptureByRef()) {
-                doc = try arena.print(
-                    "`{s}` captures a pointer to the matching value of this switch prong.",
-                    .{name},
-                );
-            } else {
-                doc = try arena.print(
-                    "`{s}` captures the matching value of this switch prong.",
-                    .{name},
-                );
-            }
-            try doc_strings.append(arena, doc);
-            break :def name;
-        },
-        .switch_inline_tag_payload => def: {
-            const name = tree.tokenSlice(decl_handle.nameToken());
-            const doc = try arena.print(
-                "`{s}` captures the comptime-known tag for this inlined switch prong.",
-                .{name},
-            );
-            try doc_strings.append(arena, doc);
-            break :def name;
-        },
-        .label => |label| def: {
-            const name = tree.tokenSlice(label.identifier);
-            const doc = try arena.print(
-                "`{s}` labels this block, loop, or switch as a target for break. Loop and switch labels also support continue.",
-                .{name},
-            );
-            try doc_strings.append(arena, doc);
-            break :def name;
-        },
+        .optional_payload => tree.tokenSlice(decl_handle.nameToken()),
+        .error_union_payload => tree.tokenSlice(decl_handle.nameToken()),
+        .error_union_error => tree.tokenSlice(decl_handle.nameToken()),
+        .for_loop_payload => tree.tokenSlice(decl_handle.nameToken()),
+        .switch_payload => tree.tokenSlice(decl_handle.nameToken()),
+        .switch_inline_tag_payload => tree.tokenSlice(decl_handle.nameToken()),
+        .label => tree.tokenSlice(decl_handle.nameToken()),
         .assign_destructure,
         .error_token,
         => tree.tokenSlice(decl_handle.nameToken()),
     };
+
+    try addLanguageConstructDocs(arena, &doc_strings, decl_handle);
 
     return try hoverSymbolResolvedType(
         analyser,
@@ -606,6 +514,111 @@ fn hoverDefinitionNumberLiteral(
         } },
         .range = offsets.locToRange(handle.tree.source, num_loc, offset_encoding),
     };
+}
+
+fn addLanguageConstructDocs(
+    arena: std.mem.Allocator,
+    doc_strings: *std.ArrayList([]const u8),
+    decl_handle: Analyser.DeclWithHandle,
+) error{OutOfMemory}!void {
+    const tree = &decl_handle.handle.tree;
+    switch (decl_handle.decl) {
+        .optional_payload => |opt_payload| {
+            const name = tree.tokenSlice(opt_payload.identifier);
+            const condition = offsets.nodeToSlice(tree, opt_payload.condition);
+
+            var doc: []u8 = undefined;
+            if (decl_handle.isCaptureByRef()) {
+                doc = try arena.print(
+                    "`{s}` captures a pointer to the unwrapped value of `{s}` when it is not null.",
+                    .{ name, condition },
+                );
+            } else {
+                doc = try arena.print(
+                    "`{s}` captures the unwrapped value of `{s}` when it is not null.",
+                    .{ name, condition },
+                );
+            }
+            try doc_strings.append(arena, doc);
+        },
+        .error_union_payload => |payload| {
+            const name = tree.tokenSlice(payload.identifier);
+            const condition = offsets.nodeToSlice(tree, payload.condition);
+
+            var doc: []u8 = undefined;
+            if (decl_handle.isCaptureByRef()) {
+                doc = try arena.print(
+                    "`{s}` captures a pointer to the successful value of `{s}` when it is not an error.",
+                    .{ name, condition },
+                );
+            } else {
+                doc = try arena.print(
+                    "`{s}` captures the successful value of `{s}` when it is not an error.",
+                    .{ name, condition },
+                );
+            }
+            try doc_strings.append(arena, doc);
+        },
+        .error_union_error => |payload| {
+            const name = tree.tokenSlice(payload.identifier);
+            const doc = try arena.print(
+                "`{s}` captures the error handled by this construct.",
+                .{name},
+            );
+            try doc_strings.append(arena, doc);
+        },
+        .for_loop_payload => |payload| {
+            const name = tree.tokenSlice(payload.identifier);
+
+            var doc: []u8 = undefined;
+            if (decl_handle.isCaptureByRef()) {
+                doc = try arena.print(
+                    "`{s}` captures a pointer to the current element for this iteration.",
+                    .{name},
+                );
+            } else {
+                doc = try arena.print(
+                    "`{s}` captures the current element or range value for this iteration.",
+                    .{name},
+                );
+            }
+            try doc_strings.append(arena, doc);
+        },
+        .switch_payload => {
+            const name = tree.tokenSlice(decl_handle.nameToken());
+
+            var doc: []u8 = undefined;
+            if (decl_handle.isCaptureByRef()) {
+                doc = try arena.print(
+                    "`{s}` captures a pointer to the matching value of this switch prong.",
+                    .{name},
+                );
+            } else {
+                doc = try arena.print(
+                    "`{s}` captures the matching value of this switch prong.",
+                    .{name},
+                );
+            }
+            try doc_strings.append(arena, doc);
+        },
+        .switch_inline_tag_payload => {
+            const name = tree.tokenSlice(decl_handle.nameToken());
+            const doc = try arena.print(
+                "`{s}` captures the comptime-known tag for this inlined switch prong.",
+                .{name},
+            );
+            try doc_strings.append(arena, doc);
+        },
+        .label => |label| {
+            const name = tree.tokenSlice(label.identifier);
+            const doc = try arena.print(
+                "`{s}` labels this block, loop, or switch as a target for break. Loop and switch labels also support continue.",
+                .{name},
+            );
+            try doc_strings.append(arena, doc);
+        },
+        else => {},
+    }
 }
 
 pub fn @"textDocument/hover"(
