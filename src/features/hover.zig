@@ -174,7 +174,7 @@ fn hoverSymbolWithType(
         .label => |label| def: {
             const name = tree.tokenSlice(label.identifier);
             const doc = try arena.print(
-                "`{s}` labels this block or loop so control-flow statements can target it.",
+                "`{s}` labels this block, loop, or switch as a target for break. Loop and switch labels also support continue.",
                 .{name},
             );
             try doc_strings.append(arena, doc);
