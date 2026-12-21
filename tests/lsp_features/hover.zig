@@ -1,4 +1,4 @@
-const std = @import("std");
+
 const zls = @import("zls");
 
 const Context = @import("../context.zig").Context;
@@ -693,6 +693,90 @@ test "union" {
     );
 }
 
+test "capture of switch payload" {
+    try testHover(
+        \\const letter = enum { a, b };
+        \\const Bar = union(letter) { a: u8, b: u16, };
+        \\
+        \\fn foo(bar: Bar) void {
+        \\    switch (bar) {
+        \\        .a => |num<cursor>| {},
+        \\        else => {},
+        \\    }
+        \\}
+    ,
+        \\```zig
+        \\num
+        \\```
+        \\```zig
+        \\(u8)
+        \\```
+        \\
+        \\`num` captures the matching value of this switch prong.
+    );
+    try testHover(
+        \\const letter = enum { a, b };
+        \\const Bar = union(letter) { a: u8, b: u16, };
+        \\
+        \\fn foo(bar: *Bar) void {
+        \\    switch (bar.*) {
+        \\        .a => |*num<cursor>| {},
+        \\        else => {},
+        \\    }
+        \\}
+    ,
+        \\```zig
+        \\num
+        \\```
+        \\```zig
+        \\(*u8)
+        \\```
+        \\
+        \\`num` captures a pointer to the matching value of this switch prong.
+    );
+}
+
+test "capture of tag in inline switch prong" {
+    try testHover(
+        \\const letter = enum { a, b };
+        \\const Bar = union(letter) { a: u8, b: u16, };
+        \\
+        \\fn foo(bar: Bar) void {
+        \\    switch (bar) { inline .a => |_, tag<cursor>| {}, else => {}, }
+        \\}
+    ,
+        \\```zig
+        \\tag
+        \\```
+        \\```zig
+        \\(letter)
+        \\```
+        \\
+        \\Go to [letter](untitled:///Untitled-0.zig#L1)
+        \\
+        \\`tag` captures the comptime-known tag for this inlined switch prong.
+    );
+    try testHover(
+        \\const letter = enum { a, b };
+        \\const Bar = union(letter) { a: u8, b: u16, };
+        \\
+        \\fn foo(bar: Bar) void {
+        \\    switch (bar) { inline else => |_, tag<cursor>| {} }
+        \\}
+    ,
+        \\```zig
+        \\tag
+        \\```
+        \\```zig
+        \\(letter)
+        \\```
+        \\
+        \\Go to [letter](untitled:///Untitled-0.zig#L1)
+        \\
+        \\`tag` captures the comptime-known tag for this inlined switch prong.
+    );
+}
+
 test "enum member" {
     try testHover(
         \\const Enum = enum { foo, bar };
@@ -744,6 +828,8 @@ test "block label" {
         \\```zig
         \\(i32)
         \\```
+        \\
+        \\`baz` labels this block or loop so control-flow statements can target it.
     );
     try testHover(
         \\const foo: i32 = undefined;
@@ -757,6 +843,40 @@ test "block label" {
         \\```zig
         \\(i32)
         \\```
+        \\
+        \\`baz` labels this block or loop so control-flow statements can target it.
+    );
+}
+
+test "capture of for loop payload" {
+    try testHover(
+        \\fn foo() void {
+        \\    const numbers = [_]u8{ 1, 2, 3 };
+        \\    for (numbers) |num<cursor>| {}
+        \\}
+    ,
+        \\```zig
+        \\num
+        \\```
+        \\```zig
+        \\(u8)
+        \\```
+        \\
+        \\`num` captures the current element or range value for this iteration.
+    );
+    try testHover(
+        \\fn foo(numbers: []u8) void {
+        \\    for (numbers) |*num<cursor>| {}
+        \\}
+    ,
+        \\```zig
+        \\num
+        \\```
+        \\```zig
+        \\(*u8)
+        \\```
+        \\
+        \\`num` captures a pointer to the current element for this iteration.
     );
 }
 
@@ -892,6 +1012,39 @@ test "optional" {
     );
 }
 
+test "capture of optional payload" {
+    try testHover(
+        \\fn bar() void {
+        \\    const foo: ?u8 = 8;
+        \\    while (foo) |num<cursor>| {}
+        \\}
+    ,
+        \\```zig
+        \\num
+        \\```
+        \\```zig
+        \\(u8)
+        \\```
+        \\
+        \\`num` captures the unwrapped value of `foo` when it is not null.
+    );
+    try testHover(
+        \\fn bar() void {
+        \\    const foo: ?u8 = 8;
+        \\    if (foo) |*num<cursor>| {}
+        \\}
+    ,
+        \\```zig
+        \\num
+        \\```
+        \\```zig
+        \\(*u8)
+        \\```
+        \\
+        \\`num` captures a pointer to the unwrapped value of `foo` when it is not null.
+    );
+}
+
 test "error union" {
     try testHover(
         \\const S = struct { a: i32 };
@@ -906,6 +1059,96 @@ test "error union" {
         \\```
         \\
         \\Go to [S](untitled:///Untitled-0.zig#L1)
+    );
+}
+
+test "capture of successful payload on error union" {
+    try testHover(
+        \\fn func() !u8 { return 8; }
+        \\
+        \\fn bar() void {
+        \\    const foo = func();
+        \\    while (foo) |num<cursor>| {} else |_| {}
+        \\}
+    ,
+        \\```zig
+        \\num
+        \\```
+        \\```zig
+        \\(u8)
+        \\```
+        \\
+        \\`num` captures the successful value of `foo` when it is not an error.
+    );
+    try testHover(
+        \\fn func() !u8 { return 8; }
+        \\
+        \\fn bar() void {
+        \\    const foo = func();
+        \\    if (foo) |*num<cursor>| {} else |_| {}
+        \\}
+    ,
+        \\```zig
+        \\num
+        \\```
+        \\```zig
+        \\(*u8)
+        \\```
+        \\
+        \\`num` captures a pointer to the successful value of `foo` when it is not an error.
+    );
+}
+
+test "capture of error payload on error union" {
+    try testHover(
+        \\fn func() anyerror!u8 { return 8; }
+        \\
+        \\fn bar() void {
+        \\    const foo = func();
+        \\    while (foo) |_| {} else |failed<cursor>| {}
+        \\}
+    ,
+        \\```zig
+        \\failed
+        \\```
+        \\```zig
+        \\(anyerror)
+        \\```
+        \\
+        \\`failed` captures the error handled by this construct.
+    );
+    try testHover(
+        \\fn func() anyerror!u8 { return 8; }
+        \\
+        \\fn bar() void {
+        \\    const foo = func();
+        \\    if (foo) |_| {} else |failed<cursor>| {}
+        \\}
+    ,
+        \\```zig
+        \\failed
+        \\```
+        \\```zig
+        \\(anyerror)
+        \\```
+        \\
+        \\`failed` captures the error handled by this construct.
+    );
+    try testHover(
+        \\fn func() anyerror!u8 { return 8; }
+        \\
+        \\fn bar() void {
+        \\    const foo = func() catch |failed<cursor>| {};
+        \\}
+    ,
+        \\```zig
+        \\failed
+        \\```
+        \\```zig
+        \\(anyerror)
+        \\```
+        \\
+        \\`failed` captures the error handled by this construct.
     );
 }
 
