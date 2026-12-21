@@ -81,7 +81,7 @@ fn hoverSymbolWithType(
         .function_parameter => |payload| ast.paramSlice(tree, payload.get(tree).?, false),
         .optional_payload => |opt_payload| def: {
             const name = tree.tokenSlice(opt_payload.identifier);
-            const condition = tree.getNodeSource(opt_payload.condition);
+            const condition = offsets.nodeToSlice(tree, opt_payload.condition);
 
             var doc: []u8 = undefined;
             if (decl_handle.isCaptureByRef()) {
@@ -100,7 +100,7 @@ fn hoverSymbolWithType(
         },
         .error_union_payload => |payload| def: {
             const name = tree.tokenSlice(payload.identifier);
-            const condition = tree.getNodeSource(payload.condition);
+            const condition = offsets.nodeToSlice(tree, payload.condition);
 
             var doc: []u8 = undefined;
             if (decl_handle.isCaptureByRef()) {
