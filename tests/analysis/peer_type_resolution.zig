@@ -42,6 +42,14 @@ pub fn main() !void {
     _ = optional_5;
     //  ^^^^^^^^^^ (?S)()
 
+    const optional_pointer_0 = if (runtime_bool) @as(?*anyopaque, null) else @as(?*const anyopaque, null);
+    _ = optional_pointer_0;
+    //  ^^^^^^^^^^^^^^^^^^ (?*const anyopaque)()
+
+    const optional_pointer_1 = if (runtime_bool) @as(?*const anyopaque, null) else @as(?*anyopaque, null);
+    _ = optional_pointer_1;
+    //  ^^^^^^^^^^^^^^^^^^ (?*const anyopaque)()
+
     const error_set_0 = if (runtime_bool) error.A else @as(error{ A, B }, error.A);
     _ = error_set_0 catch {};
     //  ^^^^^^^^^^^ (error{A,B})()

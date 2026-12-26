@@ -2591,7 +2591,7 @@ fn coerceInMemoryAllowed(
             const maybe_dest_ptr_ty = ip.optionalPtrTy(dest_ty);
             const maybe_src_ptr_ty = ip.optionalPtrTy(src_ty);
             if (maybe_dest_ptr_ty != .none and maybe_src_ptr_ty != .none) {
-                return try ip.coerceInMemoryAllowedPtrs(arena, dest_ty, src_ty, dest_is_const, target);
+                return try ip.coerceInMemoryAllowedPtrs(arena, maybe_dest_ptr_ty, maybe_src_ptr_ty, dest_is_const, target);
             }
 
             if (maybe_dest_ptr_ty != maybe_src_ptr_ty) {
@@ -5261,6 +5261,7 @@ test "resolvePeerTypes pointers" {
     try ip.testResolvePeerTypes(@"*u32", @"?*u32", @"?*u32");
     try ip.testResolvePeerTypesInOrder(@"*u32", @"?[*]u32", @"?[*]u32");
     try ip.testResolvePeerTypesInOrder(@"[*]u32", @"?*u32", @"?*u32");
+    try ip.testResolvePeerTypes(@"?*u32", @"?*const u32", @"?*const u32");
 
     try ip.testResolvePeerTypes(@"[*c]u32", .comptime_int_type, @"[*c]u32");
     try ip.testResolvePeerTypes(@"[*c]u32", .u32_type, @"[*c]u32");
