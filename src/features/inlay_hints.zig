@@ -34,6 +34,7 @@ const excluded_builtins_set: std.EnumArray(std.zig.BuiltinFn.Tag, bool) = .init(
     .bit_size_of = true,
     .branch_hint = true,
     .breakpoint = true, // no parameters
+    .deprecated = true,
     .disable_instrumentation = true, // no parameters
     .disable_intrinsics = true, // no parameters
     .mul_add = false,
