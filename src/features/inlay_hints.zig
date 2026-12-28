@@ -617,75 +617,35 @@ fn writeNodeInlayHint(
         .array_init,
         .array_init_comma,
         => {
-            if (!builder.config.inlay_hints_show_struct_literal_field_type) return; // To Be Reviewed (Do we add dedicated config for array_init?)
+            if (!builder.config.inlay_hints_show_struct_literal_field_type) return; // To Be Reviewed in the https://github.com/zigtools/zls/issues/1780
             var buffer: [2]Ast.Node.Index = undefined;
             const array_init = tree.fullArrayInit(&buffer, node).?;
             if (array_init.ast.elements.len == 0) return;
-            const source_index = builder.handle.tree.tokenStart(array_init.ast.lbrace) + 1;
+            const source_index = builder.handle.tree.tokenStart(array_init.ast.lbrace); //Here we don't add '+1' as the fn ast.nodesOverlappingIndex doesn't return the rights ancestors
             const ancestors = try ast.nodesOverlappingIndex(builder.analyser.arena, &builder.handle.tree, source_index);
             if (ancestors.len == 0) return;
-            const tf: AggregatedTypeFilter, const ancestor: Ast.Node.Index = getAggregatedTypeDirectParent(ancestors, tree);
-            switch (tf) {
-                .VarDecl => {
-                    const var_decl = if (tree.fullVarDecl(ancestor)) |v| v else return;
-                    const type_node = if (var_decl.ast.type_node.unwrap()) |v| v else return;
-                    var buf: [2]Ast.Node.Index = undefined;
-                    const containerDecl = if (tree.fullContainerDecl(&buf, type_node)) |v| v else return;
-                    const members = containerDecl.ast.members;
-                    for (array_init.ast.elements, 0..) |value_node, i| {
-                        const first_token = tree.firstToken(value_node);
-                        const type_string = try typeStrOfNode(builder, members[i]) orelse continue;
 
-                        if (type_string.len == 0) continue;
-                        try builder.appendStringHint(
-                            first_token,
-                            type_string,
-                            .prefix,
-                        );
-                    }
-                },
-                .AssignDestructure => {
-                    const assign_destruc = tree.assignDestructure(ancestor);
-                    const ast_variables = assign_destruc.ast.variables;
+            const container_type = try builder.analyser.resolveDeclLiteralExpressionType(
+                builder.handle,
+                ancestors[0],
+                ancestors[1..],
+            );
 
-                    for (array_init.ast.elements, 0..) |value_node, i| {
-                        const first_token = tree.firstToken(value_node);
-                        const varDecl = if (tree.fullVarDecl(ast_variables[i])) |v| v else continue;
-                        if (varDecl.ast.type_node == Ast.Node.OptionalIndex.none) continue; // This case is already took care by .assign_destructure branch
+            if (container_type) |ct| {
+                for (array_init.ast.elements, 0..) |value_node, i| {
+                    const first_token = tree.firstToken(value_node);
+                    const ty = try Analyser.resolveBracketAccessType(builder.analyser, ct, .{ .single = i }) orelse continue;
+                    const type_string = try ty.stringifyTypeOf(builder.analyser, .{ .truncate_container_decls = true }) orelse continue;
 
-                        const type_string = try typeStrOfNode(builder, ast_variables[i]) orelse continue;
-                        if (type_string.len == 0) continue;
-                        try builder.appendStringHint(
-                            first_token,
-                            type_string,
-                            .prefix,
-                        );
-                    }
-                },
-                .None => {},
+                    if (type_string.len == 0) continue;
+                    try builder.appendStringHint(
+                        first_token,
+                        type_string,
+                        .prefix,
+                    );
+                }
             }
         },
         else => {},
     }
-}
-
-const AggregatedTypeFilter = enum { VarDecl, AssignDestructure, None };
-
-fn getAggregatedTypeDirectParent(ancestors: []Ast.Node.Index, tree: *const Ast) struct { AggregatedTypeFilter, Ast.Node.Index } {
-    for (ancestors[1..]) |ancestor| {
-        switch (tree.nodeTag(ancestor)) {
-            .local_var_decl,
-            .simple_var_decl,
-            .global_var_decl,
-            .aligned_var_decl,
-            => {
-                return .{ AggregatedTypeFilter.VarDecl, ancestor };
-            },
-            .assign_destructure => {
-                return .{ AggregatedTypeFilter.AssignDestructure, ancestor };
-            },
-            else => {},
-        }
-    }
-    return .{ AggregatedTypeFilter.None, .root };
 }
