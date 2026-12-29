@@ -608,6 +608,44 @@ fn writeNodeInlayHint(
                 );
             }
         },
+        .array_init_one,
+        .array_init_one_comma,
+        .array_init_dot_two,
+        .array_init_dot_two_comma,
+        .array_init_dot,
+        .array_init_dot_comma,
+        .array_init,
+        .array_init_comma,
+        => {
+            if (!builder.config.inlay_hints_show_struct_literal_field_type) return; // To Be Reviewed in the https://github.com/zigtools/zls/issues/1780
+            var buffer: [2]Ast.Node.Index = undefined;
+            const array_init = tree.fullArrayInit(&buffer, node).?;
+            if (array_init.ast.elements.len == 0) return;
+            const source_index = builder.handle.tree.tokenStart(array_init.ast.lbrace); //Here we don't add '+1' as the fn ast.nodesOverlappingIndex doesn't return the rights ancestors
+            const ancestors = try ast.nodesOverlappingIndex(builder.analyser.arena, &builder.handle.tree, source_index);
+            if (ancestors.len == 0) return;
+
+            const container_type = try builder.analyser.resolveDeclLiteralExpressionType(
+                builder.handle,
+                ancestors[0],
+                ancestors[1..],
+            );
+
+            if (container_type) |ct| {
+                for (array_init.ast.elements, 0..) |value_node, i| {
+                    const first_token = tree.firstToken(value_node);
+                    const ty = try Analyser.resolveBracketAccessType(builder.analyser, ct, .{ .single = i }) orelse continue;
+                    const type_string = try ty.stringifyTypeOf(builder.analyser, .{ .truncate_container_decls = true }) orelse continue;
+
+                    if (type_string.len == 0) continue;
+                    try builder.appendStringHint(
+                        first_token,
+                        type_string,
+                        .prefix,
+                    );
+                }
+            }
+        },
         else => {},
     }
 }

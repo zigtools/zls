@@ -3053,8 +3053,31 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         .assign_add_sat,
         .assign_sub_sat,
         .assign,
-        .assign_destructure,
         => {},
+        .assign_destructure,
+        => {
+            const assign_destructure = tree.assignDestructure(node);
+            const elem_ty_slice = try analyser.arena.alloc(Type, assign_destructure.ast.variables.len);
+
+            for (elem_ty_slice, assign_destructure.ast.variables, 0..) |*elem_ty, variable_node, i| {
+                const ty = try analyser.resolveTypeOfNodeInternal(.of(variable_node, handle));
+
+                if (ty == null) { // if the variables don't have a type defined (i.e in lhs) --> find type in the rhs
+                    var buffer: [2]Ast.Node.Index = undefined;
+                    const array_init = tree.fullArrayInit(&buffer, assign_destructure.ast.value_expr).?;
+                    if (array_init.ast.elements.len == 0) continue;
+                    elem_ty.* = try analyser.resolveTypeOfNodeInternal(.of(array_init.ast.elements[i], handle)) orelse return null;
+                    elem_ty.* = try elem_ty.typeOf(analyser);
+                    continue;
+                }
+
+                elem_ty.* = try analyser.resolveTypeOfNodeInternal(.of(variable_node, handle)) orelse return null;
+                elem_ty.* = try elem_ty.typeOf(analyser);
+            }
+
+            const tuple_ty = try Type.createTupleType(analyser, elem_ty_slice);
+            return try tuple_ty.instanceUnchecked(analyser);
+        },
 
         .struct_init_dot_two,
         .struct_init_dot_two_comma,
@@ -6597,6 +6620,12 @@ pub fn resolveExpressionTypeFromAncestors(
                     },
                 });
                 return Type.fromIP(analyser, ty, null);
+            }
+        },
+        .assign_destructure => {
+            const assign_destructure = tree.assignDestructure(ancestors[0]);
+            if (node == assign_destructure.ast.value_expr) {
+                return try analyser.resolveTypeOfNode(.of(ancestors[0], handle));
             }
         },
         .if_simple,
