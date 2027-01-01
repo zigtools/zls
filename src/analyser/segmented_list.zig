@@ -217,7 +217,7 @@ pub fn SegmentedList(comptime T: type, comptime prealloc_item_count: usize) type
             }
             errdefer while (i > old_shelf_count) : (i -= 1) {
                 allocator.free(new_dynamic_segments[i][0..shelfSize(i)]);
-            };
+            }
             while (i < new_cap_shelf_count) : (i += 1) {
                 new_dynamic_segments[i] = (try allocator.alloc(T, shelfSize(i))).ptr;
             }

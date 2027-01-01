@@ -526,7 +526,7 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
         std.heap.smp_allocator;
     defer if (is_debug) {
         _ = safe_allocator.deinit();
-    };
+    }
 
     var tracy_state = if (tracy.enable_allocation) tracy.Allocator{ .parent_allocator = base_allocator } else {};
     const inner_allocator: std.mem.Allocator = if (tracy.enable_allocation) tracy_state.interface() else base_allocator;
@@ -552,7 +552,7 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
     defer if (log_file) |file| {
         file.close(io);
         log_file = null;
-    };
+    }
 
     var read_buffer: [256]u8 = undefined;
     var stdio_transport: zls.lsp.Transport.Stdio = .init(&read_buffer, .stdin(), .stdout());

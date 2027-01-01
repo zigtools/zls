@@ -1543,7 +1543,7 @@ pub fn createUnion(ip: *InternPool, union_info: Union) Allocator.Error!Union.Ind
 fn addExtra(ip: *InternPool, comptime T: type, extra: T) Allocator.Error!u32 {
     comptime if (@sizeOf(T) <= 4) {
         @compileError(@typeName(T) ++ " fits into a u32! Consider directly storing this extra in Item's data field");
-    };
+    }
 
     const result: u32 = @intCast(ip.extra.items.len);
 
