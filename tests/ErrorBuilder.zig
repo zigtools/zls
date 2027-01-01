@@ -190,9 +190,10 @@ pub fn format(builder: *const ErrorBuilder, writer: *std.Io.Writer) std.Io.Write
 
 fn render(context: FormatContext, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     const builder = context.builder;
-    const terminal: std.Io.Terminal = .{
+    var terminal: std.Io.Terminal = .{
         .writer = writer,
         .mode = context.terminal_mode,
+        .style = .reset,
     };
     var first = true;
     for (builder.files.keys(), builder.files.values()) |file_name, file| {
@@ -212,9 +213,9 @@ fn render(context: FormatContext, writer: *std.Io.Writer) std.Io.Writer.Error!vo
                     try writer.writeAll("\n\n");
                 }
                 if (builder.files.count() > 1) {
-                    terminal.setColor(.dim) catch {};
+                    terminal.updateStyle(.{ .weight = .dim }) catch {};
                     try writer.writeAll(file_name);
-                    terminal.setColor(.reset) catch {};
+                    terminal.updateStyle(.reset) catch {};
                     try writer.writeAll(":\n");
                 }
             },
@@ -281,9 +282,9 @@ fn render(context: FormatContext, writer: *std.Io.Writer) std.Io.Writer.Error!vo
                 => {
                     if (builder.file_name_visibility == .always) {
                         const pos = offsets.indexToPosition(file.source, some_line_source_index, builder.encoding);
-                        terminal.setColor(.dim) catch {};
+                        terminal.updateStyle(.{ .weight = .dim }) catch {};
                         try writer.print("{s}:{}:{}:\n", .{ file_name, pos.line + 1, pos.character + 1 });
-                        terminal.setColor(.reset) catch {};
+                        terminal.updateStyle(.reset) catch {};
                     }
 
                     try writer.writeAll(file.source[unified_loc.start..line_loc.end]);
@@ -294,10 +295,10 @@ fn render(context: FormatContext, writer: *std.Io.Writer) std.Io.Writer.Error!vo
             for (line_messages) |item| {
                 try writer.writeByte('\n');
                 for (line_loc.start..item.loc.start) |_| try writer.writeByte(' ');
-                terminal.setColor(.dim) catch {};
+                terminal.updateStyle(.{ .weight = .dim }) catch {};
                 for (item.loc.start..item.loc.end) |_| try writer.writeByte('^');
                 if (item.loc.start == item.loc.end) try writer.writeByte('^');
-                terminal.setColor(.reset) catch {};
+                terminal.updateStyle(.reset) catch {};
 
                 const level_txt: []const u8 = switch (item.level) {
                     .err => "error",
@@ -305,16 +306,17 @@ fn render(context: FormatContext, writer: *std.Io.Writer) std.Io.Writer.Error!vo
                     .info => "info",
                     .debug => "debug",
                 };
-                const color: std.Io.Terminal.Color = switch (item.level) {
-                    .err => .red,
-                    .warn => .yellow,
-                    .info => .white,
-                    .debug => .white,
-                };
-                terminal.setColor(.dim) catch {};
-                terminal.setColor(color) catch {};
+                terminal.updateStyle(.{
+                    .weight = .dim,
+                    .color = switch (item.level) {
+                        .err => .red,
+                        .warn => .yellow,
+                        .info => .white,
+                        .debug => .white,
+                    },
+                }) catch {};
                 try writer.print(" {s}: ", .{level_txt});
-                terminal.setColor(.reset) catch {};
+                terminal.updateStyle(.reset) catch {};
                 try writer.writeAll(item.message);
             }
         }

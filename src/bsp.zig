@@ -426,6 +426,9 @@ fn loadBuildConfigurationInner(
                 .update_source_files,
                 => {},
 
+                .archive => |archive| {
+                    try generated_file_owner_map.putNoClobber(gpa, archive.generated_file, step_index);
+                },
                 .compile => |compile| {
                     if (compile.emit_directory.value) |gf| try generated_file_owner_map.putNoClobber(gpa, gf, step_index);
                     if (compile.generated_docs.value) |gf| try generated_file_owner_map.putNoClobber(gpa, gf, step_index);
@@ -458,9 +461,6 @@ fn loadBuildConfigurationInner(
                             try generated_file_owner_map.putNoClobber(gpa, gf, step_index);
                         }
                     }
-                },
-                .translate_c => |translate_c| {
-                    try generated_file_owner_map.putNoClobber(gpa, translate_c.output_file, step_index);
                 },
                 .write_file => |write_file| {
                     try generated_file_owner_map.putNoClobber(gpa, write_file.generated_directory, step_index);
